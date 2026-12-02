@@ -1,363 +1,135 @@
-# bind-form
+# @chepchik/bind-form — typed form validation for vanilla TypeScript
+
+English | [Русский](README.ru.md)
 
 ![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Egortex/spa-toolkit/main/packages/bind-form/coverage-badge.json) ![size](https://img.shields.io/bundlephobia/minzip/@chepchik/bind-form)
 
-Что: dependency-free typed form engine поверх настоящего `<form>`/`FormData`.
-Два входа в один и тот же движок:
+A dependency-free form engine for real HTML forms. It provides typed values, synchronous and asynchronous validation, server error mapping, form state and accessibility without a UI framework.
 
-- `createForm({ schema, initialValues })` — `form.values`/`form.errors`
-  выводятся из `schema` типами (без ручного `TField`), значения полей могут
-  быть не только `string` (`number`/`boolean`/`string[]`), валидация идёт по
-  пайплайну `sync → async(на поле) → resolver(на форму) → server`, а сервер
-  ошибки `{ field, code }[]` автоматически маппятся в `form.errors`/`form.formError`.
-- `bindForm(form, options)` — прежний API (submit handling, `schema`,
-  `resolver`, `validateOn`, `onStateChange`, `watch`...), работает без
-  изменений сигнатуры и построен поверх того же движка.
+## Why use it?
 
-Оба API автоматически проставляют accessibility-атрибуты (`aria-invalid`,
-`aria-describedby`, `role="alert"`) и переносят фокус на первое невалидное
-поле после неуспешного submit — это не опция, а поведение "из коробки"
-(см. раздел [Accessibility](#accessibility)).
+Forms repeatedly need submit handling, validation, error messages and accessible feedback. `createForm` brings these together while preserving standard HTML form behavior, including submission with Enter. The existing `bindForm` API remains available for string-valued forms. Use the package independently or with [spa-toolkit](../../README.md).
 
-Зачем: чтобы не дублировать в каждой форме одинаковый код —
-`preventDefault`, сбор `FormData`, проверку полей, показ/скрытие ошибок,
-доступность и фокус-менеджмент. Отправка по Enter работает "из коробки",
-т.к. используется стандартное поведение `<form>`.
-
-> Живой пример: [`examples/oop-tasklist`](../../examples/oop-tasklist) —
-> `app/pages/form-demo/index.page.ts` показывает полный пайплайн (типизированный
-> `age: number`, async-проверка занятости имени на поле, серверная ошибка через
-> `FormSubmitError`/`errorMessages`), `app/pages/login/index.page.ts` и
-> `app/components/task/TaskManager.ts` — более простые формы на `createForm`.
-
-## Установка
+## Installation
 
 ```sh
 npm install @chepchik/bind-form
 ```
 
-## Typed forms
+## Quick start
+
+```html
+<form id="signup">
+  <label>Name <input name="name" /></label>
+  <span data-error-for="name"></span>
+  <label>Age <input name="age" type="number" /></label>
+  <span data-error-for="age"></span>
+  <button type="submit">Submit</button>
+</form>
+```
 
 ```ts
 import { createForm } from "@chepchik/bind-form";
 
-const form = document.querySelector("form")!;
-
+const form = document.querySelector<HTMLFormElement>("#signup")!;
 const handle = createForm(form, {
-	schema: {
-		name: { required: "Введите имя" },
-		age: { type: "number", min: { value: 18, message: "Минимум 18" } },
-		agree: { type: "checkbox", required: "Нужно согласие" },
-	},
-	initialValues: { age: 18 },
-	onSubmit: async (values) => {
-		// values.name: string, values.age: number, values.agree: boolean —
-		// выведено из schema, без ручного указания generic-параметра.
-		await api.register(values);
-	},
+  schema: {
+    name: { required: "Enter your name" },
+    age: { type: "number", min: { value: 18, message: "Minimum age is 18" } },
+  },
+  validateOn: "input",
+  onSubmit(values) {
+    console.log(values.name, values.age); // string, number
+  },
 });
 
-handle.getValues().age; // number
-handle.setValue("age", 21); // типизировано по конкретному полю
-
-// позже, при размонтировании:
-handle();
+// Call handle() when removing the form.
 ```
 
-`FieldSchema.type` определяет, как строковое значение `FormData` приводится
-к типу `form.values[field]`:
+## `createForm(form, options)`
 
-- `"text"` (по умолчанию) → `string`
-- `"number"` → `number` (непарсибельное значение — ошибка валидации, а не `NaN`)
-- `"checkbox"` → `boolean`
-- `"multiselect"` → `string[]` (все значения `name`, например группа чекбоксов)
+Creates a typed form and returns a callable handle. Schema keys must match form field `name` attributes.
 
-Свой парсинг/сериализация — через `parse`/`serialize` в `FieldSchema` вместо `type`.
+| Option | Purpose |
+| --- | --- |
+| `schema` | Required map of field names to `FieldSchema`. |
+| `initialValues` | Optional initial values written to form fields. |
+| `errorElement` | Element for the form-level error; must support `hidden`. |
+| `validateOn` | Additionally validate fields on `"input"` or `"blur"`. |
+| `resolver` | Optional form-level sync or async validation after field validation. |
+| `onStateChange` | Receives a state snapshot on changes. |
+| `disableSubmitWhilePending` | Disable submit controls during `onSubmit`; defaults to `true`. |
+| `onSubmit(values, form)` | Required callback invoked after successful validation. |
+| `resetOnSuccess` | Reset after a successful submission. |
+| `errorMessages` | Map server error codes to messages. |
 
-## Validation pipeline
+### Field schema
 
-```
-submit
-  │
-  ▼
-sync (required/pattern/minLength/maxLength/min/max)  — на каждое поле
-  │  ошибка → стоп для этого поля, async не запускается (REQ-006)
-  ▼
-async (per field, например uniqueness-проверка)
-  │
-  ▼
-resolver (form-level, только для полей без ошибок sync/async)
-  │
-  ▼
-onSubmit(values) — если ошибок нет
-  │  бросает FormSubmitError → server-стадия
-  ▼
-server errors → form.errors / form.formError
-```
+- `type`: `"text"` (default, `string`), `"number"` (`number`), `"checkbox"` (`boolean`), or `"multiselect"` (`string[]`).
+- `required`: message for an empty field.
+- `pattern`, `minLength`, `maxLength`, `min`, `max`: constraints as `{ value, message }`.
+- `parse(raw)` and `serialize(value)`: custom conversion; `parse` is not used for multiselect.
+- `validate(value, values)`: synchronous custom validator returning an error message or `undefined`.
+- `async(value, values)`: asynchronous field validator, run only when synchronous rules pass.
 
-```ts
-const handle = createForm(form, {
-	schema: {
-		email: {
-			required: "Введите email",
-			pattern: { value: /.+@.+/, message: "Неверный формат" },
-			// async выполняется, только если email прошёл sync-проверки выше.
-			async: async (value) => ((await api.isEmailTaken(value)) ? "Email уже занят" : undefined),
-		},
-	},
-	onSubmit: async (values) => api.register(values),
-});
-```
+On submit, validation proceeds through synchronous rules, per-field async rules, the form-level resolver, then `onSubmit`. Field errors appear in elements with `data-error-for="<field>"`.
 
-Если поле не прошло sync-стадию, его `async`-правило не вызывается вообще —
-это можно проверить шпионом/счётчиком вызовов (см. `tests/validation.test.ts`).
+### Form handle and state
 
-## Server errors
+- `handle()` removes form listeners.
+- `getValues()` returns typed values; `setValue(field, value)` writes a typed value.
+- `setError(field, message)` sets or clears a field error; `setFormError(message)` sets or clears the form-level error.
+- `reset()` resets the form and state; `getState()` returns a snapshot.
+- `watch(field, callback)` subscribes to field changes and returns an unsubscribe function.
+- The state contains `values`, `errors`, optional `formError`, `touched`, `dirty`, `isDirty` and `isSubmitting`.
+
+### Server errors
 
 ```ts
 import { createForm, FormSubmitError } from "@chepchik/bind-form";
 
-const handle = createForm(form, {
-	schema: { email: {} },
-	errorMessages: { EMAIL_EXISTS: "Такой email уже зарегистрирован" },
-	onSubmit: async (values) => {
-		const res = await fetch("/api/register", { method: "POST", body: JSON.stringify(values) });
-		if (res.status === 422) {
-			throw new FormSubmitError(await res.json()); // [{ field: "email", code: "EMAIL_EXISTS" }]
-		}
-	},
+const form = document.querySelector<HTMLFormElement>("#signup")!;
+createForm(form, {
+  schema: { email: { required: "Enter your email" } },
+  errorMessages: { EMAIL_TAKEN: "Email is already in use" },
+  async onSubmit(values) {
+    const response = await fetch("/api/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+    });
+    if (response.status === 422) {
+      throw new FormSubmitError(await response.json());
+    }
+    if (!response.ok) throw new Error("Request failed");
+  },
 });
 ```
 
-- `code` резолвится через `errorMessages`, при отсутствии — фолбэк на `message`,
-  затем на сырой `code`, затем на общий fallback-текст.
-- Ошибка с `field`, которого нет в `schema` (или без `field` вообще), попадает
-  в `handle.getState().formError`, а не теряется и не бросает исключение.
+`FormSubmitError(errors, message?)` accepts an array of `{ field?, code?, message? }`. `mapServerErrors(response, knownFields, errorMessages?)` returns `{ fieldErrors, formError }`. Unknown or missing field names become form-level errors. Messages resolve from the code map, then `message`, then `code`, then a fallback.
 
 ## Accessibility
 
-Применяется автоматически и к `createForm`, и к `bindForm` — не требует
-настройки со стороны потребителя:
+Both form APIs wire `aria-invalid`, `aria-describedby` and error elements with `role="alert"` / `aria-live`. On invalid submit, focus moves to the first invalid field in DOM order. Provide labels and error elements for each field.
 
-```html
-<input name="email" aria-invalid="true" aria-describedby="email-error" />
-<span data-error-for="email" id="email-error" role="alert" aria-live="polite">
-	Неверный формат
-</span>
-```
+## `bindForm(form, options)`
 
-- `aria-invalid="true"` появляется на поле при ошибке и снимается, когда её нет.
-- `[data-error-for="<field>"]` получает `role="alert"`, стабильный `id`
-  (генерируется как `${field}-error`, если отсутствует), и этот `id`
-  прописывается в `aria-describedby` поля.
-- После неуспешного submit фокус переходит на первое невалидное поле в
-  DOM-порядке (`form.elements`, а не порядок ключей `schema`) — обычная
-  Tab/Shift+Tab навигация после этого не нарушается (никакого focus trap).
-- В dev-режиме (`process.env.NODE_ENV !== "production"`) в консоль выводится
-  предупреждение, если у поля схемы нет связанного `<label>` (`for`/wrapping
-  `<label>`/`aria-label`/`aria-labelledby`). Проверка не попадает в
-  production-сборку по стоимости выполнения — только вызов вырезается вручную
-  через `NODE_ENV`, поэтому убедитесь, что ваш бандлер минифицирует `if (false)`.
+The existing string-valued API uses `schema`, `errorElement`, `validateOn`, `resolver`, `onStateChange`, `disableSubmitWhilePending`, `onSubmit` and `resetOnSuccess`. It returns a callable handle with `getValues`, `setValue`, `setError`, `reset`, `getState` and `watch`. Field values are strings. `bindForm` remains supported; `createForm` is recommended for typed values, async field validation and server-error mapping.
 
-## Migrating from `bindForm` to `createForm`
+## Low-level exports and types
 
-`bindForm` продолжает работать без изменений — мигрировать не обязательно.
+- `createEngine(form, options)` exposes the common engine. `fields` contains `{ name, schema }` entries; options also include the callbacks above, `mapSubmitError` and `skipLabelWarning`. Its handle exposes the same methods as `createForm`, but `setValue` accepts a raw string.
+- `serializeFieldValue(schema, value)` serializes a value for the engine. `runSyncRules`, `runFieldPipeline` and `runFormPipeline` expose validation stages.
+- `applyFieldAccessibility`, `ensureErrorElementA11y`, `focusFirstInvalidField` and `warnIfLabelMissing` expose accessibility helpers.
+- Public types include `FieldRule`, `FieldSchema`, `FieldType`, `SyncFieldRules`, `FormValues`, `FormErrors`, `ValidateTrigger`, `FormState`, `TypedFormState`, `InferValues`, `InferErrors`, `BindFormOptions`, `BindFormHandle`, `FormHandle`, `CreateFormOptions`, `EngineField`, `EngineHandle`, `EngineOptions`, `ServerError`, `ServerErrorResponse` and `MappedServerErrors`. See the [type declarations](src/types.ts) and [source exports](src/index.ts) for exact signatures.
 
-| `bindForm` | `createForm` |
-|---|---|
-| `schema: Record<TField, FieldRule>` | `schema: Record<TField, FieldSchema<TValue>>` (+ `type`/`parse`/`serialize`/`async`) |
-| `values: FormValues<TField>` (всегда `string`) | `values: InferValues<TSchema>` (типы из схемы) |
-| нет серверных ошибок | `errorMessages` + `FormSubmitError` → `form.errors`/`form.formError` |
-| `resolver` — form-level async | тот же `resolver`, плюс per-field `async` в схеме |
-| нет accessibility-контракта | `aria-*`/`role="alert"`/focus management — из коробки (и для `bindForm` тоже) |
+See the [Russian guide](README.ru.md) for additional examples and the [OOP Task List](../../examples/oop-tasklist/README.md) for a complete application.
 
-## Testing
 
-```sh
-pnpm test            # tsc --noEmit && vitest run
-pnpm test:coverage   # то же самое + отчёт покрытия, порог 100% по lines/branches/functions/statements
-```
+### Low-level validation and accessibility signatures
 
-Любой вклад в пакет должен сохранять 100% покрытие (`vitest.config.ts`,
-`coverage.thresholds`) — `vitest run --coverage` завершается с ненулевым
-кодом, если покрытие `src/**/*.ts` падает ниже 100% хотя бы по одной метрике.
-
-## Пример использования `bindForm`
-
-```ts
-import { bindForm } from "@chepchik/bind-form";
-
-const form = document.querySelector("form")!;
-const errorElement = document.querySelector("#error")!;
-
-const formHandle = bindForm(form, {
-	schema: {
-		email: { required: "Введите email", pattern: { value: /.+@.+/, message: "Неверный email" } },
-		password: {
-			required: "Введите пароль",
-			minLength: { value: 6, message: "Минимум 6 символов" },
-		},
-	},
-	errorElement,
-	validateOn: "blur",
-	resetOnSuccess: true,
-	onSubmit: async (values, form) => {
-		await api.login(values.email, values.password);
-	},
-});
-
-// позже, при размонтировании:
-formHandle();
-```
-
-Для показа ошибки конкретного поля при `validateOn` добавьте рядом с полем
-элемент `[data-error-for="<name>"]` (`<span data-error-for="email" hidden></span>`).
-
-## Пример: сложная форма (`bindForm`)
-
-Более развёрнутый пример, использующий все возможности: `resolver` для
-асинхронной проверки, `onStateChange` для индикации состояния, `watch` для
-живого фидбека по отдельному полю и блокировку кнопки на время отправки.
-Рабочая версия — страница `/form-demo` в `OOP_taskList`
-(`app/pages/form-demo/index.page.ts`).
-
-```ts
-import { bindForm, type FormErrors } from "@chepchik/bind-form";
-
-type Field = "username" | "password" | "bio";
-
-const submitButton = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
-const bioCount = document.querySelector("#bio-count")!;
-const passwordStrength = document.querySelector("#password-strength")!;
-
-const handle = bindForm<Field>(form, {
-	schema: {
-		username: {
-			required: "Введите имя пользователя",
-			minLength: { value: 3, message: "Минимум 3 символа" },
-		},
-		password: {
-			required: "Введите пароль",
-			minLength: { value: 6, message: "Минимум 6 символов" },
-			validate: (value) => (/\d/.test(value) ? undefined : "Пароль должен содержать цифру"),
-		},
-		bio: {
-			maxLength: { value: 200, message: "Максимум 200 символов" },
-		},
-	},
-	validateOn: "input",
-	// Асинхронная проверка, выполняется на submit после правил schema.
-	resolver: async (values): Promise<FormErrors<Field>> => {
-		const taken = await api.isUsernameTaken(values.username);
-		return taken ? { username: "Это имя уже занято" } : {};
-	},
-	// Отслеживание состояния формы.
-	onStateChange: (state) => {
-		submitButton.textContent = state.isSubmitting ? "Отправка..." : "Зарегистрироваться";
-	},
-	onSubmit: async (values) => {
-		await api.register(values);
-	},
-	resetOnSuccess: true,
-});
-
-// Живой фидбек по отдельным полям.
-handle.watch("bio", (value) => {
-	bioCount.textContent = `${value.length}/200`;
-});
-handle.watch("password", (value) => {
-	passwordStrength.textContent = value.length >= 10 ? "сильный" : "слабый";
-});
-
-// Программное управление формой.
-fillExampleButton.addEventListener("click", () => {
-	handle.setValue("username", "ivan_petrov");
-	handle.setValue("password", "secret123");
-});
-resetButton.addEventListener("click", () => handle.reset());
-```
-
-## API
-
-### `createForm<TSchema>(form, options): FormHandle<InferValues<TSchema>, keyof TSchema & string>`
-
-- `options.schema: Record<TField, FieldSchema<TValue>>` — валидация + типизация.
-  - Наследует `required`/`pattern`/`minLength`/`maxLength`/`min`/`max` из `FieldRule`.
-  - `type?: "text" | "number" | "checkbox" | "multiselect"` — как приводится значение.
-  - `parse?`/`serialize?` — свой парсинг/сериализация вместо `type`.
-  - `validate?: (value: TValue, values) => string | undefined` — sync, после built-in правил.
-  - `async?: (value: TValue, values) => string | undefined | Promise<...>` — только если sync прошёл (REQ-006).
-- `options.initialValues?: Partial<InferValues<TSchema>>` — записываются в поля формы при вызове `createForm`.
-- `options.errorElement?`, `options.validateOn?`, `options.resolver?`,
-  `options.onStateChange?`, `options.disableSubmitWhilePending?`,
-  `options.resetOnSuccess?` — как в `bindForm`, но типизированы по `TSchema`.
-- `options.onSubmit(values, form)` — может бросить/вернуть `FormSubmitError`
-  для server-стадии пайплайна.
-- `options.errorMessages?: Record<string, string>` — словарь `code → message`
-  для `mapServerErrors`.
-
-Возвращает `FormHandle`: `getValues()`, `setValue(field, value)`,
-`setError(field, message?)`, `setFormError(message?)`, `reset()`,
-`getState()`, `watch(field, callback)` — все типизированы по `TSchema`.
-
-### `bindForm<TField>(form, options): BindFormHandle<TField>`
-
-- `form: HTMLFormElement` — форма, на которую вешается обработчик `submit`.
-- `options.schema: Record<TField, FieldRule>` — схема валидации, ключи
-  должны совпадать с атрибутами `name` полей формы.
-  - `required?: string` — текст ошибки, если поле пустое после `trim()`.
-  - `pattern?: { value: RegExp; message: string }` — проверяется только
-    если поле непустое.
-  - `minLength?: { value: number; message: string }` / `maxLength?: { ... }` —
-    длина строки после `trim()`.
-  - `min?: { value: number; message: string }` / `max?: { ... }` — проверяются,
-    только если значение поля парсится как число.
-  - `validate?: (value: string) => string | undefined` — кастомная проверка,
-    выполняется последней.
-- `options.errorElement?: HTMLElement` — элемент для показа общей ошибки формы
-  (должен поддерживать атрибут `hidden`).
-- `options.validateOn?: "blur" | "input"` — дополнительно валидировать поле
-  при потере фокуса/вводе и показывать ошибку в `[data-error-for="<field>"]`.
-- `options.resolver?: (values) => FormErrors<TField> | Promise<FormErrors<TField>>` —
-  доп. асинхронная/внешняя валидация (например, обёртка над zod/yup-схемой),
-  выполняется на submit после проверок из `schema`. Для поля, у которого
-  `schema` уже нашла ошибку, результат resolver'а игнорируется.
-- `options.onStateChange?: (state: FormState<TField>) => void` — вызывается
-  при изменении значений/ошибок/`touched`/`dirty`/`isSubmitting`.
-- `options.disableSubmitWhilePending?: boolean` — отключать `[type="submit"]`
-  на время выполнения `onSubmit`. По умолчанию `true`.
-- `options.onSubmit(values, form)` — вызывается после успешной валидации.
-- `options.resetOnSuccess?: boolean` — сбросить форму после успешного `onSubmit`.
-
-### `FormState<TField>`
-
-- `values: FormValues<TField>` — текущие значения.
-- `errors: FormErrors<TField>` — текущие ошибки по полям.
-- `touched: Record<TField, boolean>` — было ли поле в фокусе/изменено
-  (`blur`/`input`) с момента привязки или последнего `reset()`.
-- `dirty: Record<TField, boolean>` — отличается ли значение поля от значения
-  на момент привязки/последнего `reset()`.
-- `isDirty: boolean` — true, если хотя бы одно поле `dirty`.
-- `isSubmitting: boolean` — true во время выполнения `onSubmit`.
-
-### `BindFormHandle<TField>`
-
-Сама функция — отписка от обработчиков (вызовите `formHandle()` при размонтировании).
-Дополнительно доступны методы:
-
-- `getValues(): FormValues<TField>` — текущие (обрезанные) значения полей.
-- `setValue(field, value: string)` — записать значение в поле формы.
-- `setError(field, message?: string)` — показать/скрыть ошибку поля
-  (`[data-error-for="<field>"]`).
-- `reset()` — сбросить форму, очистить все отображённые ошибки и пересчитать
-  базовые значения для `dirty`/`touched`.
-- `getState(): FormState<TField>` — снимок текущего состояния формы.
-- `watch(field, callback)` — вызывать `callback(value, values)` при каждом
-  изменении значения `field`. Возвращает функцию отписки.
-
-### `mapServerErrors(response, knownFields, errorMessages?)`
-
-Превращает `ServerErrorResponse` (`{ field?, code?, message? }[]`) в
-`{ fieldErrors, formError }`. Используется автоматически внутри `createForm`
-при `FormSubmitError`, но экспортируется и для ручного использования (в том
-числе вместе с `bindForm`).
+- `runSyncRules(rule, raw)` returns the first built-in sync error.
+- `runFieldPipeline(schema, raw, value, values, coercionError?)` returns a promise of the field error.
+- `runFormPipeline(fields, getSchema, getRaw, getValue, values, getCoercionError?)` returns a promise of field errors.
+- `applyFieldAccessibility(input, field, errorElement, hasError)` updates field accessibility attributes; `ensureErrorElementA11y(errorElement)` configures the error element.
+- `focusFirstInvalidField(form, errors)` focuses the first invalid field; `warnIfLabelMissing(form, field)` emits a development warning for a missing label.
