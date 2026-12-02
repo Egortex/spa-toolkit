@@ -1,33 +1,53 @@
-# Rendering strategy: CSR SPA vs SSR vs SSG
+# Выбор рендеринга: CSR, SSR, SSG и сравнение с Next.js
 
-**Decision proposal:** retain CSR as the default and introduce SSR and SSG as optional opt-in capabilities. SSR and SPA are not opposites: SSR can serve the first document while spa-router handles subsequent client-side navigation.
+**Решение для обсуждения:** оставить CSR стандартным режимом spa-toolkit; добавить SSR и SSG как независимые необязательные возможности. SPA описывает клиентскую навигацию, SSR — генерацию первого HTML: они совместимы.
 
-| Dimension | CSR SPA | SSR + hydration | SSG + optional hydration |
+| Критерий | CSR (SPA) | SSR + гидрация | SSG + необязательная гидрация |
 |---|---|---|---|
-| Initial content | Depends on JS/data | HTML from server | Prebuilt HTML |
-| SEO | Search engine JS execution may be needed | Content visible in initial HTML | Content visible in initial HTML |
-| TTFB | Often low for static shell | Can increase due to server rendering | Usually low with CDN |
-| FCP/LCP | Can be delayed by JS/data | Often improves content visibility; measure | Often strong for cacheable content |
-| Interactivity | After client app boot | After relevant hydration | After relevant hydration |
-| Server costs | Static hosting + APIs | Per-request render cost/cache complexity | Build-time cost + CDN |
-| Fresh personalization | API-driven | Can render personalized HTML; private caching required | Usually requires client data |
-| Complexity | Lower | Higher: dual runtime, hydration, mismatches | Build/invalidation complexity |
-| No-JS content | Often limited | Readable HTML; functionality varies | Readable HTML; functionality varies |
+| Первый контент | После JS/данных | HTML от сервера | HTML из сборки/CDN |
+| SEO | Может требовать исполнения JS роботом | Контент сразу в HTML | Контент сразу в HTML |
+| TTFB | Часто низкий для статической оболочки | Может вырасти из-за серверной работы | Обычно низкий с CDN |
+| FCP/LCP | Зависит от JS и API | Часто лучше для контента; измерять | Часто хорош для кэшируемых страниц |
+| Интерактивность | После загрузки JS | После гидрации области | После гидрации области |
+| Серверная нагрузка | Статический хостинг + API | Рендер на запрос, сложное кэширование | Затраты при сборке |
+| Персонализация | Через API | Может входить в HTML, нужен приватный кэш | Обычно клиентская |
+| Сложность | Ниже | Две среды, сериализация, mismatch | Инвалидация и пересборка |
+| Работа без JS | Часто ограничена | Контент есть, действия зависят от HTML | Контент есть, действия зависят от HTML |
 
-## Practical routing recommendation
-- Public documentation, course landing pages, catalog descriptions: **SSG first**, SSR only if request-specific freshness or personalization is needed.
-- Authenticated dashboard, admin UI, Web IDE, presentation editor: **CSR first**; SSR only after measurements prove value.
-- Mixed applications: allow **per-route render mode**, but require coherent navigation/fallback semantics.
-- Forms: prefer native HTML semantics and progressive enhancement where feasible.
+## Что делает Next.js
+Next.js — полноценный React-фреймворк, а не отдельный режим рендеринга. Он поддерживает клиентские компоненты, серверный рендеринг, статическую генерацию, потоковую передачу, кэширование и обновление статического контента. В App Router применяются React Server Components и специальные payload для согласования серверной и клиентской частей; интерактивные Client Components гидрируются. Конкретная стратегия зависит от версии Next.js, конфигурации кэша и динамических API.
 
-## Why SSR might not be worth it
-SSR adds request CPU, server deployment and observability, duplicated server/client concerns, serialized state security risks, hydration mismatch and more complicated caching. It does not automatically improve INP or total JS. A static CSR shell with good caching and API latency may outperform poorly implemented SSR.
+| Возможность | Next.js | spa-toolkit сейчас | spa-toolkit по RFC |
+|---|---|---|---|
+| CSR и SPA-переходы | Да | Да | Сохранить |
+| SSR | Да | Нет | Необязательный адаптер |
+| SSG | Да | Нет как единый механизм | Необязательная генерация |
+| ISR / ревалидация страниц | Да | Нет | Отдельное решение позднее |
+| Streaming | Да | Нет | Исследование M8 |
+| React Server Components | Да (App Router) | Нет | Не планируется как обязательная модель |
+| Hydration | Да | Нет SSR-гидрации | M3 |
+| Selective hydration / islands | React поддерживает конкурентную гидрацию; не тождественно классическим islands | Нет | M7 |
+| Маршрутизация | Встроенная файловая | Программная typed routing | Сохранить существующую |
+| UI-движок | React | Прямой DOM | Независимый адаптер |
+| Полноценная инфраструктура | Интегрирована | Независимые библиотеки | Сохранить модульность |
 
-## Decision gates
-1. Identify a real route where initial HTML/SEO or perceived latency matters.
-2. Benchmark CSR against SSG first if content is public and cacheable.
-3. Add SSR only where SSG cannot meet freshness or request-specific requirements.
-4. Measure TTFB, FCP, LCP, INP, JS execution, server costs and correctness.
-5. Keep opt-out/CSR fallback and document unsupported DOM-only routes.
+## Когда какой режим выбирать
+- **Публичная документация, каталог курсов, лендинги:** сначала SSG; SSR при запросозависимых данных или требуемой свежести.
+- **Личный кабинет, админка, Web IDE, редактор презентаций:** сначала CSR; SSR только при доказанном выигрыше.
+- **Смешанное приложение:** стратегия на маршрут, но с едиными правилами переходов и fallback.
+- **Формы:** нативные HTML-сценарии + progressive enhancement, если сервер поддерживает отправку без JS.
 
-This is a proposed decision, not an assertion that SSR exists today.
+## Персонализированные данные
+SSR может загрузить профиль, разрешённые курсы или прогресс до генерации HTML, уменьшив ожидание после первого отображения. Это **не обязательно**: публичные страницы не требуют персонализации. Минусы — нагрузка на сервер, необходимость изоляции кэша и защита от утечек между пользователями.
+
+## Почему SSR может быть не нужен
+SSR увеличивает сложность, серверную стоимость, число режимов отказа, риск XSS при сериализации и hydration mismatch. Он не гарантирует улучшение INP, LCP или общего объёма JS. Хорошо оптимизированный CSR может быть эффективнее плохого SSR.
+
+## Правила принятия решения
+1. Найти реальный маршрут с проблемой SEO, начального HTML или задержки контента.
+2. Для публичного кэшируемого контента сначала сравнить CSR и SSG.
+3. SSR внедрять, только если SSG не решает задачу свежести/персонализации.
+4. Измерять TTFB, FCP, LCP, INP, JS CPU и серверные расходы в одинаковых условиях.
+5. Оставить CSR fallback и явно описать неподдерживаемые DOM-only страницы.
+
+Документ описывает **предлагаемую архитектуру**, а не готовую реализацию.
