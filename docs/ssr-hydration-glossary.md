@@ -1,49 +1,72 @@
-# SSR / Hydration glossary (legend)
+# Легенда терминов SSR / Hydration
 
-Definitions are scoped to spa-toolkit. Terms labelled *proposed* are not implemented capabilities.
+Определения применительно к spa-toolkit. Упоминание предлагаемого API **не означает**, что он уже реализован.
 
-| Term | Definition | Implication for spa-toolkit |
+| Термин | Определение | Значение для проекта |
 |---|---|---|
-| SPA | Single Page Application: client-side transitions update a loaded document without a full navigation. | Existing spa-router focus. |
-| CSR | Client-Side Rendering: browser JS builds the view. | Current default; works with static hosting. |
-| SSR | Server-Side Rendering: server generates initial HTML per request (or through caching). | Proposed optional first render. |
-| SSG | Static Site Generation: HTML generated at build/deploy time. | Proposed for public/static routes. |
-| Hydration | Client attaches application state/handlers to already-rendered HTML. | Must adopt existing DOM rather than replace it. |
-| DOM adoption | Reusing server-generated nodes as client runtime nodes. | Requires deterministic refs/markers. |
-| Resumability | Continuing serialized execution semantics without rerunning the full component setup tree. | Research only; not equivalent to hydration or cache restoration. |
-| Selective hydration | Hydrating only selected interactive boundaries. | Later optional optimization. |
-| Islands architecture | Static HTML with independently activated interactive regions. | Possible future mode. |
-| Progressive enhancement | Base HTML/forms/links work before JS; JS improves behavior. | Useful for forms and public pages. |
-| Framework-agnostic | Core contracts do not require a specific UI framework. | Does **not** mean all frameworks work automatically. |
-| Renderer adapter | Interface bridging routing/data lifecycle to HTML generation and browser activation. | Proposed decoupling point. |
-| Isomorphic / universal | Code can execute in browser and server without environment-specific globals. | Route matching/template model should be universal. |
-| Server runtime | Request handling, guards/loaders, rendering and HTTP response orchestration. | Proposed separate optional package. |
-| PageModule | Existing spa-router page contract with DOM-oriented render. | Remains supported for CSR. |
-| Loader | Route-specific data retrieval before rendering. | Must support server context and client navigation. |
-| Guard | Route access/redirect decision. | Must run with correct authorization context. |
-| Nested layout | Parent view wrapping child route view. | Needs consistent SSR/hydration ordering. |
-| QueryCache | Existing router cache for loader/query data. | Candidate for scoped SSR snapshot support. |
-| Dehydrate | Serialize an allowlisted subset of server state to a transport-safe snapshot. | Proposed; not equivalent to HTML rendering. |
-| Rehydrate (cache) | Restore serialized cache state in browser. | Distinct from DOM hydration. |
-| Hydration payload / snapshot | Versioned client-safe route and cache data embedded/transferred with HTML. | Never contain secrets or unfiltered user data. |
-| Hydration mismatch | Server DOM differs from client expectations. | Requires diagnostics and bounded recovery. |
-| Stable marker / hydration ID | Deterministic identifier locating a dynamic DOM region. | Essential for reliable node adoption. |
-| Deterministic rendering | Same inputs and contract yield compatible server/client structure. | Avoid random IDs/time-dependent output. |
-| TTFB | Time to First Byte: latency before response starts. | SSR may increase it. |
-| FCP | First Contentful Paint: time until first visible content. | SSR may improve it. |
-| LCP | Largest Contentful Paint: largest visible content element render timing. | Measure, do not assume improvement. |
-| INP | Interaction to Next Paint: responsiveness metric. | Hydration CPU can affect it. |
-| SEO | Search engine optimization. | Server-rendered content can simplify indexing. |
-| Streaming SSR | Server sends HTML progressively instead of waiting for full completion. | Deferred to later stage. |
-| Deferred data | Data allowed to resolve after initial shell render. | Requires explicit boundaries and error handling. |
-| SWR | Stale-While-Revalidate: show cached data while refreshing in background. | Preserve QueryCache freshness semantics. |
-| AbortSignal | Standard cancellation signal for async work. | Avoid stale loader responses and races. |
-| Race condition | Outcome depends on timing/order of concurrent operations. | Test hydration vs navigation and aborts. |
-| XSS | Cross-Site Scripting: untrusted content executes as code in page context. | Escape templates and snapshot serialization. |
-| CSP | Content Security Policy: browser restrictions on script/resource execution. | Avoid unsafe inline script assumptions. |
-| Request isolation | State and caches from one HTTP request cannot leak into another. | Critical for personalized SSR. |
-| Render mode | Explicit choice between CSR, SSR and SSG. | Proposed per-app or per-route capability. |
-| Breaking change | Change invalidating existing supported API/behavior. | Avoid in initial SSR work. |
-| RFC | Request for Comments: design proposal for review. | This document is an RFC, not implementation. |
-| ADR | Architecture Decision Record: recorded choice with alternatives and rationale. | Use for template and snapshot contracts. |
-| P0 / P1 / P2 | Critical foundation / next important capability / optional later enhancement. | Roadmap priorities, not delivery dates. |
+| SPA | Single Page Application: переходы без полной перезагрузки документа. | Основной сценарий spa-router. |
+| CSR | Client-Side Rendering: интерфейс создаёт JavaScript в браузере. | Текущий режим по умолчанию. |
+| SSR | Server-Side Rendering: сервер генерирует HTML по запросу. | Предлагаемый необязательный режим. |
+| SSG | Static Site Generation: HTML создаётся при сборке. | Для публичных статических маршрутов. |
+| ISR | Incremental Static Regeneration: обновление заранее созданных страниц по политике ревалидации. | Известный подход Next.js, не запланирован как обязательный API. |
+| RSC | React Server Components: серверная модель компонентов React с передачей специального payload клиенту. | Не является универсальным SSR и не требуется spa-toolkit. |
+| Hydration / гидрация | Привязка клиентского состояния и событий к серверному HTML. | Требует повторного использования DOM. |
+| DOM adoption | Использование уже существующих DOM-узлов. | Не пересоздавать SSR-дерево. |
+| Serialization / сериализация | Преобразование данных в передаваемый формат (например JSON). | Передача разрешённого состояния клиенту. |
+| Deserialization | Восстановление значений из переданного формата. | Чтение снимка состояния. |
+| Resumability | Возобновление исполнения по сериализованному состоянию без полного запуска дерева компонентов. | Исследование, не эквивалентно гидрации. |
+| Selective hydration | Гидрация только выбранных интерактивных областей. | Поздний этап. |
+| Islands architecture | Статический HTML с независимыми интерактивными островами. | Возможное развитие. |
+| Progressive enhancement | Базовая HTML-функция работает без JS; JS добавляет удобства. | Нативные формы, ссылки, улучшения. |
+| Framework-agnostic | Ядро не зависит от конкретного UI-фреймворка. | Не означает автоматическую поддержку всех фреймворков. |
+| Renderer / рендерер | Механизм создания HTML/DOM из описания интерфейса. | Отделить от маршрутизации. |
+| RendererAdapter | Контракт интеграции ядра с конкретным механизмом рендеринга. | Предлагаемый интерфейс. |
+| Direct DOM | Непосредственное создание и изменение DOM-узлов. | Текущий стиль dom-template. |
+| Virtual DOM | Промежуточное дерево описания интерфейса с согласованием изменений. | Пример: React; не обязательный путь. |
+| Fine-grained reactivity | Обновление отдельных зависимых участков UI. | Возможное расширение. |
+| Compiled templates | Компиляция шаблона в инструкции DOM. | Альтернативный рендерер. |
+| Tagged templates | Шаблонные строки JS с функцией обработки. | Возможный API шаблонов. |
+| String rendering | Генерация HTML как строки. | Базовая реализация SSR. |
+| Streaming SSR | Отправка HTML частями по мере готовности. | Отложено. |
+| Deferred data | Данные, завершающиеся после первоначального рендера. | Требуют границ ожидания/ошибок. |
+| Isomorphic / universal | Код работает в браузере и на сервере. | Маршрутизация и модель шаблонов. |
+| Server runtime | Обработка запроса, loader/guard, HTML и HTTP-ответа. | Необязательный spa-server. |
+| PageModule | Существующий контракт страницы с DOM-методом render. | Сохраняется для CSR. |
+| Loader | Загрузка данных для маршрута. | Выполнение в двух средах с разными контекстами. |
+| Guard | Проверка доступа или решение о редиректе. | Не заменяет серверную авторизацию. |
+| Nested layout | Вложенная оболочка маршрута. | Согласованная сборка и гидрация. |
+| QueryCache | Кэш данных роутера. | Источник разрешённых данных для снимка. |
+| Dehydrate | Сериализация допустимой части состояния/кэша. | Предлагаемая операция. |
+| Rehydrate (cache) | Восстановление кэша из снимка. | Отличается от гидрации DOM. |
+| Hydration snapshot | Версионированные данные маршрута и кэша для клиента. | Не включать секреты. |
+| Hydration mismatch | Несовпадение серверного HTML и ожиданий клиента. | Диагностика и fallback. |
+| Hydration ID / marker | Стабильная метка динамического участка DOM. | Поиск узлов при гидрации. |
+| Deterministic rendering | Совместимый результат при одинаковых входных данных. | Не полагаться на случайные ID и текущее время. |
+| TTFB | Time to First Byte: время до первого байта HTTP-ответа. | SSR может его увеличить. |
+| FCP | First Contentful Paint: первый видимый контент. | Измерять при сравнении. |
+| LCP | Largest Contentful Paint: момент отрисовки крупнейшего видимого элемента. | Ключевая метрика загрузки. |
+| INP | Interaction to Next Paint: задержка реакции интерфейса на взаимодействие. | Может ухудшиться из-за тяжёлой гидрации. |
+| LSP | Не общепринятая Core Web Vitals метрика; часто опечатка вместо LCP или LSP в контексте Language Server Protocol не используется. | Уточнять контекст. |
+| LSP (Language Server Protocol) | Протокол между редактором и языковым сервером: подсказки, диагностика, переход к определению. | Относится к Web IDE, не к метрикам SSR. |
+| SEO | Оптимизация для поисковых систем. | Начальный HTML упрощает доступ к контенту. |
+| SWR | Stale-While-Revalidate: показать кэш и обновить в фоне. | Сохранить семантику QueryCache. |
+| AbortSignal | Стандартный сигнал отмены асинхронной операции. | Отмена устаревших loader. |
+| Race condition | Результат зависит от порядка конкурентных событий. | Проверять гидрацию и навигацию. |
+| XSS | Выполнение внедрённого недоверенного кода в странице. | Экранирование шаблонов и JSON. |
+| CSP | Content Security Policy: ограничения загрузки/выполнения ресурсов. | Избегать небезопасных inline-скриптов. |
+| Request isolation | Отсутствие смешивания состояния разных HTTP-запросов. | Обязательно для персонального SSR. |
+| Personalized data | Данные конкретного пользователя: профиль, прогресс, доступы. | Необязательны для SSR; требуют приватного кэширования. |
+| Render mode | Выбранная стратегия CSR/SSR/SSG. | Предлагаемый opt-in. |
+| Breaking change | Несовместимое изменение существующего API. | Избегать. |
+| RFC | Документ архитектурного предложения для обсуждения. | Статус этого плана. |
+| ADR | Запись архитектурного решения и его обоснования. | Для спорных контрактов. |
+| P0/P1/P2 | Критический фундамент / важное продолжение / поздняя оптимизация. | Приоритеты, не сроки. |
+
+## Мини-пример сериализации и гидрации
+```ts
+// Сервер: JSON.stringify({ id: 42, title: "Задача" })
+// Браузер: JSON.parse(serialized)
+// Гидрация: найти существующую кнопку и подключить обработчик,
+// не удаляя серверный DOM.
+```
+**Важно:** JSON.stringify сам по себе недостаточен для безопасной вставки JSON в HTML: требуется экранирование HTML-контекста. Функции и DOM-элементы JSON не переносит.
