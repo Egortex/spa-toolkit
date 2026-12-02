@@ -1,30 +1,30 @@
-# SSR, Hydration and SSG — Architecture RFC and implementation roadmap
+# RFC: SSR, гидрация и SSG для spa-toolkit
 
-Status: **Proposed / documentation only**. No runtime behavior or public API has changed.
-Related: [Glossary](./ssr-hydration-glossary.md) · [Rendering strategy decision](./rendering-strategy.md).
+**Статус:** архитектурное предложение, только документация. Реализация отсутствует.  
+См. [словарь](./ssr-hydration-glossary.md) и [сравнение режимов](./rendering-strategy.md).
 
-## Motivation and scope
-spa-toolkit currently provides independent browser-oriented packages: `@chepchik/spa-router` (Router, defineRoutes, PageModule, loaders, guards, layouts, QueryCache), `@chepchik/dom-template` (mountTemplate, typed refs, components, lifecycle) and `@chepchik/bind-form` (form binding and validation). The existing PageModule.render(container, data, ctx) is DOM-dependent; mountTemplate consumes trusted HTML and does not sanitize it. Do not imply these packages already implement SSR or hydration.
+## Контекст и цель
+В репозитории есть независимые браузерные пакеты `@chepchik/spa-router` (Router, defineRoutes, PageModule, loader, guard, вложенные layout, QueryCache), `@chepchik/dom-template` (mountTemplate, типизированные ссылки на DOM, компоненты, очистка ресурсов) и `@chepchik/bind-form` (валидация и привязка форм). Существующий `PageModule.render(container, data, ctx)` зависит от DOM. `mountTemplate` принимает доверенный HTML и **не** выполняет санитарную обработку. Нельзя считать SSR или hydration уже реализованными.
 
-**Goal:** optional first-request server rendering with safe hydration and subsequent SPA navigation, while preserving the standalone, dependency-free browser packages and existing CSR APIs. Support SSG where routes are statically renderable. No React/Vue dependency, virtual DOM, or mandatory server dependency.
+**Цель:** добавить необязательный серверный первый рендеринг, безопасную гидрацию, последующую SPA-навигацию и статическую генерацию, не ломая существующие CSR-приложения и независимость пакетов.
 
-**Non-goals for v1:** resumability, streaming, full framework compatibility, automatic islands, generic server actions, production-ready SSR for arbitrary existing DOM-only PageModule implementations.
+**Не входит в первую версию:** resumability, потоковый SSR, автоматическая поддержка React/Vue, islands, универсальные server actions, запуск произвольных DOM-ориентированных PageModule на сервере.
 
-## Design principles and boundaries
-1. **No breaking changes:** existing `new Router(routes, root, names)`, `router.start()`, `PageModule.render`, `mountTemplate`, and `createForm` remain valid for CSR.
-2. **Explicit capabilities:** routes/templates opt in to SSR; DOM-only routes stay CSR-only or use documented client-only boundaries. Never pretend a browser render function can run on Node.
-3. **Framework-agnostic core:** route matching, data loading, response semantics and snapshot format must not import a specific UI renderer. Adapter support is explicit, not a claim of automatic React/Vue compatibility.
-4. **Environment separation:** server entry cannot access window/document/HTMLElement; browser entry cannot import Node APIs. Keep exports and bundles separated.
-5. **Request isolation:** per-request context and cache, no global user-specific state.
-6. **Deterministic contract:** stable route identity, template markers, escaping, snapshot version and mismatch behavior must be specified before hydration implementation.
+## Архитектурные принципы
+1. **Обратная совместимость:** сохранить `new Router(routes, root, names)`, `router.start()`, `PageModule.render`, `mountTemplate`, `createForm`.
+2. **Явное включение:** SSR доступен только маршрутам и шаблонам с серверным контрактом. Остальные продолжают работать через CSR.
+3. **Независимость от UI-фреймворка (framework-agnostic):** маршрутизация, загрузка данных и HTTP-семантика не импортируют конкретный рендерер; совместимость с другими фреймворками требует адаптеров.
+4. **Изоляция окружений:** серверный код не обращается к `window/document`, клиентский пакет не требует Node API.
+5. **Изоляция запросов:** отдельный контекст и QueryCache на каждый HTTP-запрос.
+6. **Детерминированность:** заранее определить формат маркеров DOM, идентичность маршрута, версию снимка состояния и восстановление после несовпадений.
 
-## Proposed package boundaries (names provisional)
-- `spa-router`: extract pure route matching, URL parsing and route identity; add server-side loader/guard execution and an optional hydration-aware startup hook. Preserve CSR behavior.
-- `dom-template`: add an opt-in isomorphic template representation and adapter with `renderToString`, `mount`, `hydrate`. Existing raw HTML `mountTemplate` remains browser-only and trusted-input-only.
-- `bind-form`: optional `hydrateForm` to attach to existing SSR form nodes without losing user input, focus or browser-native submit semantics.
-- `spa-server` (new optional package): request-to-response orchestration, status/redirect handling, HTML document assembly, secure snapshot embedding, adapter interfaces; start with a minimal Node integration and keep core web-standard where practical.
+## Границы пакетов
+- **spa-router:** чистое сопоставление URL с маршрутами, параметры, серверное выполнение guard/loader, согласование клиентского старта с SSR; существующий CSR API сохраняется.
+- **dom-template:** отдельное универсальное представление шаблона, `renderToString`, `mount`, `hydrate`, контекстное экранирование и стабильные маркеры; прежний `mountTemplate` остаётся браузерным.
+- **bind-form:** необязательное подключение к готовым SSR-формам без потери ввода, фокуса и нативного submit.
+- **spa-server (новый необязательный пакет):** HTTP-адаптер, статусы/редиректы, сборка HTML, безопасная сериализация снимка состояния, SSG.
 
-### Candidate interfaces — illustrative, NOT implemented
+### Эскиз контрактов (не реализован)
 ```ts
 interface RendererAdapter<View> {
   renderToString(view: View, context: ServerRenderContext): Promise<string> | string;
@@ -36,77 +36,58 @@ interface HydrationSnapshot {
   buildId: string;
   routeId: string;
   url: string;
-  data: unknown; // only explicitly client-safe data
+  data: unknown; // только разрешённые клиенту данные
   cache?: unknown;
 }
 type RenderMode = "csr" | "ssr" | "ssg";
 ```
-The current `PageModule.render(container, data, ctx)` is **not** replaced. Evaluate an opt-in `definePage({ loader, template, setup })` or a parallel `ServerPageModule` through an RFC and compatibility tests before choosing a public signature. The server-side template must not access DOM APIs. `setup` runs only on the client.
+Возможный `definePage({ loader, template, setup })` необходимо сначала обсудить и проверить на совместимость. Он **не заменяет** существующий `PageModule.render`. Серверный шаблон не использует DOM; `setup` выполняется в браузере.
 
-## End-to-end lifecycle
-1. **HTTP request:** resolve URL, route and nested layouts; evaluate guards with server request context. Model redirects, 404, 403 and 500 explicitly; avoid leaking private data via status or payload.
-2. **Data:** create a request-scoped QueryCache; execute loaders with abort signal, authorization and bounded timeouts. Separate server-only secrets from client-safe loader results.
-3. **Render:** adapter generates escaped HTML and deterministic markers. Build the document with stable build/version identifiers.
-4. **Serialize:** encode only allowlisted snapshot fields; escape `<`, script-ending sequences and unsafe Unicode for HTML embedding. Never serialize auth tokens, server-only credentials or unfiltered cache entries.
-5. **Browser startup:** validate snapshot schema/buildId/route/url; restore safe cache entries; adopt existing DOM nodes and attach events. Hydration must not replace the root or rerun fresh loaders immediately.
-6. **Navigation:** subsequent transitions use the current SPA router and its cancellation/cache semantics; dispose handlers on route changes.
-7. **Mismatch:** in development report marker/path diagnostics; in production use a bounded fallback to client render for the affected boundary or full root if unavoidable. Preserve focus/input where feasible; never silently leave a half-hydrated interactive UI.
+## Жизненный цикл
+1. **HTTP:** определить маршрут и вложенные layout, выполнить guard с контекстом запроса; обработать 404/403/500 и редиректы.
+2. **Данные:** создать QueryCache на запрос, запустить loader с AbortSignal, авторизацией и таймаутом; отделить серверные секреты от клиентских данных.
+3. **Рендеринг:** построить экранированный HTML и детерминированные маркеры, добавить идентификатор сборки.
+4. **Сериализация:** передать только разрешённые поля; безопасно экранировать JSON для HTML, включая `<` и закрывающие script-последовательности; не передавать токены и секреты.
+5. **Гидрация:** проверить версию, URL, routeId и buildId, восстановить разрешённые записи кэша, использовать существующие DOM-узлы и подключить события без повторного запроса свежих данных.
+6. **SPA-переходы:** продолжить работу существующего роутера с отменой запросов и очисткой обработчиков.
+7. **Несовпадение:** подробная диагностика в dev; ограниченный fallback к клиентскому рендерингу повреждённой области или корня. По возможности сохранить ввод и фокус.
 
-## Milestones (each is an independently reviewable PR)
-### M0 — Baseline and decision records (P0)
-- Audit actual exports, route resolution, loader/guard signatures, nested layout behavior, QueryCache key/TTL, DOM template refs and form lifecycle.
-- Record compatibility matrix (Node/browser, ESM, TS, existing apps) and ADRs for renderer contract, marker format and snapshot version.
-- **Acceptance:** approved API sketches, no claim of SSR support, runnable baseline tests and explicit unsupported cases.
+## Дорожная карта (каждый этап — отдельный PR)
+### M0 — Аудит и архитектурные решения (P0)
+Проверить реальные API маршрутов, guard/loader, вложенных layout, QueryCache, DOM refs и форм; оформить ADR для рендерера, маркеров и снимка состояния. **Приёмка:** матрица совместимости, тестовая база, перечень неподдерживаемых случаев.
 
-### M1 — Pure routing and server execution (P0)
-- Extract DOM-independent matching/params/URL semantics without changing CSR observable behavior.
-- Implement request-scoped loader/guard execution with abort, redirect, 404, error propagation and nested layout ordering.
-- **Acceptance:** server tests run with no `window`/`document`; CSR route tests unchanged; concurrent requests never share user data.
+### M1 — Чистое ядро маршрутизации (P0)
+Отделить URL matching от DOM, реализовать серверный контекст и выполнение loader/guard, редиректы, ошибки, AbortSignal. **Приёмка:** серверные тесты без DOM, неизменность CSR, отсутствие пересечения данных параллельных запросов.
 
-### M2 — Isomorphic templates and safe SSR (P0)
-- Specify typed template representation, text/attribute/URL escaping, trusted HTML escape hatch and deterministic dynamic markers.
-- Add `renderToString` for opted-in templates; keep legacy `mountTemplate` semantics unchanged.
-- **Acceptance:** XSS payload tests, escaping/context tests, nested templates, stable output across runs, no DOM globals on server.
+### M2 — Универсальные шаблоны и безопасный SSR (P0)
+Определить структуру шаблонов, экранирование текста/атрибутов/URL, доверенный HTML и маркеры; добавить `renderToString`. **Приёмка:** тесты XSS, вложенности, детерминированности, отсутствие browser globals.
 
-### M3 — DOM adoption and hydration (P0)
-- Implement marker validation, node adoption, typed refs, event binding and disposal. No duplicate root replacement.
-- Document mismatch diagnostics/recovery and version mismatch fallback.
-- **Acceptance:** DOM identity preserved; exactly one event handler; cleanup works; focus/input preserved for supported scenarios; mismatch tests pass.
+### M3 — Гидрация и повторное использование DOM (P0)
+Проверка маркеров, привязка refs, событий и lifecycle, обработка несовпадений. **Приёмка:** DOM identity, отсутствие двойных обработчиков, корректная очистка, сохранение ввода/фокуса в поддерживаемых сценариях.
 
-### M4 — Cache snapshot and router handoff (P0)
-- Add versioned, bounded `dehydrate/rehydrate` behavior for allowlisted QueryCache entries; preserve freshness timestamps and key semantics.
-- Prevent duplicate initial loader calls and reconcile pending navigations/aborts.
-- **Acceptance:** no duplicate fetch on fresh snapshot; stale entries revalidate according to policy; no cross-request data leak; race tests for navigation during hydration.
+### M4 — Сериализация QueryCache и передача управления роутеру (P0)
+Версионированные `dehydrate/rehydrate`, разрешённые записи кэша, freshness и отмена навигации. **Приёмка:** нет повторного запроса при свежем снимке, корректная ревалидация устаревших данных, тесты гонок и изоляции.
 
-### M5 — Optional server adapter, SSG and example (P1)
-- Add `spa-server` HTTP adapter and build-time static generation for eligible routes. Integrate one opt-in page into `examples/oop-tasklist` without migrating every route.
-- **Acceptance:** direct URL refresh, 404/redirect/status, initial HTML without JS, hydration and client navigation all verified; legacy CSR example still works.
+### M5 — Серверный адаптер, SSG и пример (P1)
+Необязательный `spa-server`, генерация статических маршрутов и один SSR-маршрут в `examples/oop-tasklist`. **Приёмка:** прямое открытие URL, 404, редиректы, HTML до JS, гидрация, SPA-навигация, работоспособность старого CSR.
 
-### M6 — Progressive forms and hardening (P1)
-- Attach bind-form to existing form controls without overwriting pre-hydration edits; retain native form semantics and accessible errors.
-- **Acceptance:** typing/submitting before and after hydration, validation, cleanup, duplicate submit prevention, CSP tests.
+### M6 — Формы и безопасность (P1)
+Подключение bind-form к готовому HTML с progressive enhancement. **Приёмка:** ввод и submit до/после гидрации, доступные ошибки, отсутствие двойной отправки, CSP.
 
-### M7 — Selective hydration / islands (P2; separate RFC)
-- Explore `load`, `idle`, `visible`, `interaction`, `never`; define event replay and boundaries.
-- **Acceptance:** no lost first interaction, deterministic lazy activation, measurable reduction in initial JS work.
+### M7 — Выборочная гидрация / острова (P2, отдельный RFC)
+Стратегии `load/idle/visible/interaction/never`, повторная доставка первого события. **Приёмка:** первый клик не теряется, предсказуемая активация, измеримое снижение первоначальной JS-нагрузки.
 
-### M8 — Streaming / resumability (research only)
-- Evaluate streaming and deferred data only after deterministic SSR/hydration; resumability requires explicit serializable continuation semantics, not merely cache restoration.
-- **Acceptance:** separate benchmarks and design approval; no premature API promise.
+### M8 — Streaming и resumability (исследование)
+Отдельное проектирование потокового HTML и возобновляемого выполнения; восстановление кэша не равно resumability. **Приёмка:** прототип, бенчмарки и отдельное архитектурное решение.
 
-## Test strategy and performance gates
-- **Contract tests:** server/client template parity, HTML parser normalization, nested layouts, params, redirects, not-found, guard ordering.
-- **Security:** context-aware XSS, CSP, unsafe raw HTML, malicious snapshot strings, per-request isolation, private cache serialization, resource limits.
-- **Browser-level races:** navigation before/during hydration, aborted loaders, stale cache, double start, first-click event, pre-hydration typing, cleanup.
-- **Compatibility:** legacy CSR applications and package independence.
-- **Metrics:** compare CSR, SSR+hydration and SSG on representative public and interactive routes; record TTFB, FCP, LCP, INP, total JS, hydration CPU, server CPU/memory and cache hit ratio on identical device/network profiles. Do not promise universal SSR speedups.
+## Проверки и метрики
+- **Контракты:** совпадение серверного и клиентского шаблона, вложенные маршруты, guard, статусы, редиректы.
+- **Безопасность:** XSS, CSP, недоверенный HTML, вредоносный JSON, утечки приватного кэша, изоляция запросов.
+- **Гонки:** навигация до/во время гидрации, отмена loader, двойной старт, первый клик, ввод до гидрации.
+- **Совместимость:** неизменность старых CSR-приложений и независимость пакетов.
+- **Производительность:** TTFB, FCP, LCP, INP, размер JS, время гидрации, CPU/RAM сервера на одинаковых условиях для CSR/SSR/SSG.
 
-## Open decisions
-- Which exact opt-in page interface best preserves PageModule compatibility?
-- Should the renderer representation use tagged templates, compiled templates or a structured AST?
-- How to encode stable markers across dynamic lists, keyed updates and nested layouts?
-- Which cache values may be serialized and what is the invalidation/build mismatch policy?
-- Is SSG sufficient for the first real-world use case, avoiding server operations entirely?
+## Открытые решения
+Какой opt-in API совместим с PageModule? Шаблоны через tagged literals, компиляцию или AST? Как маркировать динамические списки и layout? Какие записи кэша разрешено сериализовать? Достаточно ли SSG для первого реального сценария?
 
-## Definition of done for this planning PR
-Architecture, milestones, acceptance tests, security boundaries, glossary and CSR/SSR/SSG decision guidance are documented. **No code implementation is included.**
+**Критерий завершения данного PR:** документы и решения готовы к обсуждению; реализация и тесты кода не входят в этот PR.
