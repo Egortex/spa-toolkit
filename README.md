@@ -122,3 +122,7 @@ pnpm --filter oop-tasklist-example run dev
 ```
 
 Open `http://localhost:5173`. The example requires Node.js 22+; its README covers build and production.
+
+### Benchmarks
+
+The [benchmark suite](benchmarks/README.md) compares example applications using spa-toolkit, React, Solid, Svelte and Vue. The documentation includes a recorded run, methodology and limitations.

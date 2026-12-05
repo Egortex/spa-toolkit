@@ -36,4 +36,5 @@ export type {
   LayoutLoader,
   RouteDefinition,
   NavigateOptions,
+  RouterOptions,
 } from "./types";

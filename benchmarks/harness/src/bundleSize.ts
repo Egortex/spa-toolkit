@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 /** Sums the raw + gzip size (bytes) of every .js/.css file under `distDir` (recursively). */
 export function measureBundleSize(distDir: string): { rawBytes: number; gzipBytes: number; fileCount: number } {
@@ -25,5 +25,20 @@ export function measureBundleSize(distDir: string): { rawBytes: number; gzipByte
 	};
 
 	walk(distDir);
+	return { rawBytes, gzipBytes, fileCount };
+}
+
+/** Sizes local JS/CSS resources loaded by the initial page up to application readiness. */
+export function measureInitialResources(distDir: string, urls: string[]): { rawBytes: number; gzipBytes: number; fileCount: number } {
+	const root = resolve(distDir);
+	let rawBytes = 0, gzipBytes = 0, fileCount = 0;
+	for (const pathname of new Set(urls)) {
+		const file = resolve(root, "." + decodeURIComponent(pathname));
+		if (!file.startsWith(root + sep) || !/\.(js|mjs|css)$/.test(file)) continue;
+		const content = readFileSync(file);
+		rawBytes += content.byteLength;
+		gzipBytes += gzipSync(content).byteLength;
+		fileCount++;
+	}
 	return { rawBytes, gzipBytes, fileCount };
 }

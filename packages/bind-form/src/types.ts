@@ -146,6 +146,8 @@ export interface FormHandle<TValues extends Record<string, unknown>, TField exte
 	getValues(): TValues;
 	/** Writes a value into the form field with the given name (serialized via `FieldSchema.serialize` if set). */
 	setValue<K extends TField>(field: K, value: TValues[K]): void;
+	/** Writes several values and emits one final state snapshot. */
+	setValues(values: Partial<Pick<TValues, TField>>): void;
 	/** Shows (or, if `message` is undefined, hides) the error for `[data-error-for="<field>"]`. */
 	setError(field: TField, message: string | undefined): void;
 	/** Sets (or, if `message` is undefined, clears) the form-level error (see REQ-009). */

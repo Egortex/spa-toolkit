@@ -17,7 +17,7 @@ dist-ssr
 coverage
 
 # Generated benchmark results (re-run benchmarks/harness to regenerate)
-benchmarks/results/
+benchmarks/results/v2
 
 # Playwright E2E artifacts
 e2e/*/test-results/
