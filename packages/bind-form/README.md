@@ -78,6 +78,7 @@ On submit, validation proceeds through synchronous rules, per-field async rules,
 
 - `handle()` removes form listeners.
 - `getValues()` returns typed values; `setValue(field, value)` writes a typed value.
+- `setValues(values)` writes a partial object of typed values and emits one final state notification. An empty object does nothing. It does not dispatch input events or invoke `watch` callbacks.
 - `setError(field, message)` sets or clears a field error; `setFormError(message)` sets or clears the form-level error.
 - `reset()` resets the form and state; `getState()` returns a snapshot.
 - `watch(field, callback)` subscribes to field changes and returns an unsubscribe function.

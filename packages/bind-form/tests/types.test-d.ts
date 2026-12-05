@@ -21,6 +21,9 @@ expectTypeOf<InferErrors<Schema>>().toEqualTypeOf<Partial<Record<"name" | "age" 
 
 // setValue/watch are typed per-field, not just `string`.
 handle.setValue("age", 42);
+handle.setValues({ age: 42, agree: true });
+// @ts-expect-error age must be a number
+handle.setValues({ age: "42" });
 handle.watch("age", (value) => expectTypeOf(value).toBeNumber());
 // @ts-expect-error age is a number, not a string
 handle.setValue("age", "42");

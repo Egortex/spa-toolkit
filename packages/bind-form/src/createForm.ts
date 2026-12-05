@@ -95,6 +95,17 @@ export function createForm<TSchema extends Record<string, FieldSchema<any>>>(
 
 	handle.getValues = () => engine.getValues();
 	handle.setValue = (field, value) => engine.setValue(field, serializeFieldValue(options.schema[field], value));
+	handle.setValues = (values) => {
+		const serialized: Partial<Record<TField, string | string[]>> = {};
+		for (const field of Object.keys(values) as TField[]) {
+			if (!Object.prototype.hasOwnProperty.call(options.schema, field)) throw new Error(`Unknown form field: ${field}`);
+			const schema = options.schema[field];
+			const value = values[field];
+			serialized[field] = schema.type === "multiselect" && !schema.serialize && Array.isArray(value)
+				? value : serializeFieldValue(schema, value);
+		}
+		engine.setValues(serialized);
+	};
 	handle.setError = (field, message) => engine.setError(field, message);
 	handle.setFormError = (message) => engine.setFormError(message);
 	handle.reset = () => engine.reset();

@@ -463,6 +463,8 @@ Commit оборачивается в View Transitions API, если оно по�
 
 ## Публичные API
 
+Четвёртый необязательный аргумент конструктора — `{ viewTransitions: false }` — отключает View Transitions. По умолчанию прежнее поведение сохраняется.
+
 Основные экспорты пакета:
 
 - `Router`, `defineRoutes`, `buildRoutePath`;

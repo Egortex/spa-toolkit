@@ -155,3 +155,8 @@ export interface NavigateOptions {
   replace?: boolean;
   state?: Record<string, unknown>;
 }
+
+export interface RouterOptions {
+  /** Enable View Transitions when supported. Defaults to true. */
+  viewTransitions?: boolean;
+}
