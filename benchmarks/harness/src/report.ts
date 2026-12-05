@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { scenarios } from "./scenarios";
 import { savedFilePath } from "./output";
+import { bestValue } from "./best";
+import { dependencyVersion } from "./dependencyVersions";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const resultsDir = join(__dirname, "..", "..", "results", "v2");
@@ -26,21 +28,24 @@ const results: FrameworkResult[] = readdirSync(resultsDir).filter((f) => f.endsW
 	.sort((a, b) => a.framework.localeCompare(b.framework));
 if (!results.length) throw new Error("No v2 result JSON files found.");
 
-const highlight = (r: FrameworkResult, text: string): string => r.framework === "spa-toolkit" ? `**${text}**` : text;
+const highlight = (r: FrameworkResult, text: string, best = false): string =>
+	r.framework === "spa-toolkit" || best ? `**${best ? "🏆 " : ""}${text}**` : text;
 const lines = [
 	"# Benchmark results — methodology v2", "",
 	`Generated ${new Date().toISOString()}. Results are not comparable with the legacy report in ../REPORT.md.`,
 	"Values are median milliseconds [minimum–maximum; sample count], excluding warm-up. Click timings include result verification and a subsequent animation frame; they are not isolated JS execution times. The 100k scenario is a single measurement per pass. Failures are listed below.", "",
+	"🏆 marks the lowest displayed value in each row; ties are marked together. Scenarios with failed passes are excluded. The spa-toolkit column is always bold.", "",
 	`| Scenario | ${results.map((r) => highlight(r, r.framework)).join(" | ")} |`,
 	`|---|${results.map(() => "---").join("|")}|`,
 ];
 for (const scenario of scenarios) {
+	const best = bestValue(results.map((r) => r.failures[scenario.id]?.length ? undefined : r.scenarios[scenario.id]?.medianMs));
 	const row = results.map((r) => {
 		const result = r.scenarios[scenario.id];
 		const failed = r.failures[scenario.id]?.length;
 		if (!result) return highlight(r, failed ? "FAILED" : "—");
 		const a = result.samples;
-		return highlight(r, `${result.medianMs.toFixed(1)} [${Math.min(...a).toFixed(1)}–${Math.max(...a).toFixed(1)}; n=${a.length}]${failed ? " ⚠" : ""}`);
+		return highlight(r, `${result.medianMs.toFixed(1)} [${Math.min(...a).toFixed(1)}–${Math.max(...a).toFixed(1)}; n=${a.length}]${failed ? " ⚠" : ""}`, !failed && best !== undefined && Number(result.medianMs.toFixed(1)) === best);
 	});
 	lines.push(`| ${scenario.label} | ${row.join(" | ")} |`);
 }
@@ -50,10 +55,20 @@ for (const [label, value] of [
 	["Initial JS/CSS loaded through app-ready (gzip estimate, KB)", (r: FrameworkResult) => r.bundle.initialGzipKb],
 	["JS heap after 1 create/clear cycle (MB)", (r: FrameworkResult) => r.memoryMb?.afterFirstCycle],
 	["JS heap after 5 create/clear cycles (MB)", (r: FrameworkResult) => r.memoryMb?.afterFiveCycles],
-] as const) lines.push(`| ${label} | ${results.map((r) => highlight(r, value(r)?.toFixed(1) ?? "—")).join(" | ")} |`);
+] as const) {
+	const best = bestValue(results.map(value));
+	lines.push(`| ${label} | ${results.map((r) => {
+		const number = value(r);
+		return highlight(r, number?.toFixed(1) ?? "—", number !== undefined && best !== undefined && Number(number.toFixed(1)) === best);
+	}).join(" | ")} |`);
+}
 lines.push("", "Heap is the renderer JavaScript heap after forced GC, not total browser memory or proof of leaks. Gzip sizes are calculated locally per loaded JS/CSS file, not measured network transfers.", "", "## Environment", "");
 for (const r of results) {
-	lines.push(`- **${r.framework}**: ${r.measuredAt}; passes=${r.passes}; Node ${r.environment.node}; Chromium ${r.environment.browser}; ${r.environment.platform} ${r.environment.release} ${r.environment.arch}; CPU ${r.environment.cpu}; installed dependencies: ${JSON.stringify(r.environment.versions)}`);
+	const versions = Object.fromEntries(Object.entries(r.environment.versions).map(([name, version]) => {
+		const current = version === "unresolved" ? dependencyVersion(join(__dirname, "..", "..", "apps", r.framework), name) : undefined;
+		return [name, current ? `not recorded (current local: ${current})` : version];
+	}));
+	lines.push(`- **${r.framework}**: ${r.measuredAt}; passes=${r.passes}; Node ${r.environment.node}; Chromium ${r.environment.browser}; ${r.environment.platform} ${r.environment.release} ${r.environment.arch}; CPU ${r.environment.cpu}; dependencies: ${JSON.stringify(versions)}`);
 }
 lines.push("", "## Failures", "");
 let failures = 0;

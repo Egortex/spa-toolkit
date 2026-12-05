@@ -9,6 +9,7 @@ import { scenarios } from "./scenarios";
 import { measureHeapUsedMb, median } from "./metrics";
 import { measureBundleSize, measureInitialResources } from "./bundleSize";
 import { savedFilePath } from "./output";
+import { dependencyVersion } from "./dependencyVersions";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, "..", "..", "..");
@@ -38,6 +39,8 @@ function installedVersions(): Record<string, string> {
 	const versions: Record<string, string> = {};
 	for (const name of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })) {
 		try {
+			const version = dependencyVersion(appDir, name);
+			if (version) { versions[name] = version; continue; }
 			let dir = dirname(requireFromApp.resolve(name));
 			while (true) {
 				const file = join(dir, "package.json");
