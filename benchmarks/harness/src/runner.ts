@@ -1,16 +1,19 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { platform, release, arch, cpus } from "node:os";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { chromium } from "playwright";
 import { scenarios } from "./scenarios";
 import { measureHeapUsedMb, median } from "./metrics";
-import { measureBundleSize } from "./bundleSize";
+import { measureBundleSize, measureInitialResources } from "./bundleSize";
+import { savedFilePath } from "./output";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, "..", "..", "..");
 const APPS_DIR = join(REPO_ROOT, "benchmarks", "apps");
-const RESULTS_DIR = join(REPO_ROOT, "benchmarks", "results");
+const RESULTS_DIR = join(REPO_ROOT, "benchmarks", "results", "v2");
 // Overridable so multiple frameworks can be benchmarked concurrently (separate processes,
 // separate ports) instead of only ever sequentially on the one hardcoded port.
 const PORT = Number(process.env.BENCH_PORT ?? "4173");
@@ -27,6 +30,28 @@ const appDir = join(APPS_DIR, framework);
 if (!existsSync(appDir)) {
 	console.error(`No app at ${appDir}`);
 	process.exit(1);
+}
+
+function installedVersions(): Record<string, string> {
+	const manifest = JSON.parse(readFileSync(join(appDir, "package.json"), "utf8"));
+	const requireFromApp = createRequire(join(appDir, "package.json"));
+	const versions: Record<string, string> = {};
+	for (const name of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })) {
+		try {
+			let dir = dirname(requireFromApp.resolve(name));
+			while (true) {
+				const file = join(dir, "package.json");
+				if (existsSync(file)) {
+					const pkg = JSON.parse(readFileSync(file, "utf8"));
+					if (pkg.name === name) { versions[name] = pkg.version; break; }
+				}
+				const parent = dirname(dir);
+				if (parent === dir) break;
+				dir = parent;
+			}
+		} catch { versions[name] = "unresolved"; }
+	}
+	return versions;
 }
 
 /**
@@ -105,6 +130,15 @@ function startPreviewServer(): ChildProcess {
 }
 
 async function main(): Promise<void> {
+	console.log(`\n[${framework}] Starting benchmark`);
+	if (framework === "spa-toolkit") {
+		await new Promise<void>((resolve, reject) => {
+			const build = spawn("pnpm", ["--filter", "@chepchik/spa-router", "--filter", "@chepchik/bind-form", "--filter", "@chepchik/dom-template", "run", "build"], {
+				cwd: REPO_ROOT, stdio: "inherit", shell: true,
+			});
+			build.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`workspace package build failed with code ${code}`)));
+		});
+	}
 	console.log(`Building ${framework}...`);
 	await new Promise<void>((resolve, reject) => {
 		const build = spawn("pnpm", ["--filter", `@bench/${framework}`, "run", "build"], {
@@ -124,6 +158,14 @@ async function main(): Promise<void> {
 
 		const launchBrowser = () => chromium.launch({ headless: true, args: ["--js-flags=--expose-gc"] });
 		let browser = await launchBrowser();
+		const browserVersion = browser.version();
+		const initialPage = await browser.newPage();
+		await initialPage.goto(BASE_URL, { waitUntil: "load" });
+		await initialPage.waitForSelector("#app-ready", { state: "attached", timeout: 30_000 });
+		const initialUrls = await initialPage.evaluate(() => performance.getEntriesByType("resource")
+			.map((entry) => new URL(entry.name)).filter((url) => url.origin === location.origin).map((url) => url.pathname));
+		await initialPage.close();
+		const initialBundle = measureInitialResources(join(appDir, "dist"), initialUrls);
 
 		// A fresh page per scenario, not one shared page for the whole run: some scenarios
 		// (100k rows = 400k+ DOM nodes with listeners) can crash the renderer process — and
@@ -138,7 +180,7 @@ async function main(): Promise<void> {
 			try {
 				return await browser.newPage();
 			} catch {
-				console.warn("  (browser process appears to have crashed — relaunching)");
+				console.warn(`[${framework}] Browser process appears to have crashed — relaunching`);
 				await browser.close().catch(() => undefined);
 				browser = await launchBrowser();
 				return browser.newPage();
@@ -150,28 +192,30 @@ async function main(): Promise<void> {
 		// startup jitter, background system load) that a single run's internal warm-up
 		// discard doesn't catch.
 		const allSamples: Record<string, number[]> = {};
+		const failures: Record<string, string[]> = {};
 		const memorySamples: { afterFirstCycle: number[]; afterFiveCycles: number[] } = { afterFirstCycle: [], afterFiveCycles: [] };
 		let anyScenarioFailed = false;
 
 		for (let pass = 1; pass <= passes; pass++) {
-			if (passes > 1) console.log(`\n=== Pass ${pass}/${passes} ===`);
+			if (passes > 1) console.log(`\n[${framework}] Pass ${pass}/${passes}`);
 
 			for (const scenario of scenarios) {
-				console.log(`Running scenario: ${scenario.label}`);
+				console.log(`[${framework}] Running scenario: ${scenario.label}`);
 				const page = await getPage();
 				try {
 					const result = await scenario.run({ page, baseUrl: BASE_URL });
 					(allSamples[scenario.id] ??= []).push(...result.samples);
-					console.log(`  -> ${result.medianMs.toFixed(2)}ms (pass median)`);
+					console.log(`[${framework}] ${scenario.label}: ${result.medianMs.toFixed(2)}ms (pass median)`);
 				} catch (error) {
 					anyScenarioFailed = true;
-					console.error(`  !! scenario "${scenario.id}" failed:`, error instanceof Error ? error.message : error);
+					(failures[scenario.id] ??= []).push(error instanceof Error ? error.message : String(error));
+					console.error(`[${framework}] Scenario "${scenario.id}" failed:`, error instanceof Error ? error.message : error);
 				} finally {
 					await page.close().catch(() => undefined);
 				}
 			}
 
-			console.log("Measuring memory (5x create/clear 10k rows)...");
+			console.log(`[${framework}] Measuring memory (5x create/clear 10k rows)...`);
 			const page = await getPage();
 			try {
 				await page.goto(`${BASE_URL}/table`, { waitUntil: "load" });
@@ -181,9 +225,9 @@ async function main(): Promise<void> {
 				let afterFirstCycle: number | undefined;
 				for (let i = 0; i < 5; i++) {
 					await page.click("#runlots");
-					await page.waitForTimeout(200);
+					await page.waitForFunction('document.querySelector("#table tbody")?.children.length === 10000', undefined, { timeout: 60_000 });
 					await page.click("#clear");
-					await page.waitForTimeout(200);
+					await page.waitForFunction('document.querySelector("#table tbody")?.children.length === 0', undefined, { timeout: 60_000 });
 					if (i === 0) afterFirstCycle = await measureHeapUsedMb(page);
 				}
 				const afterFiveCycles = await measureHeapUsedMb(page);
@@ -192,7 +236,7 @@ async function main(): Promise<void> {
 					memorySamples.afterFiveCycles.push(afterFiveCycles);
 				}
 			} catch (error) {
-				console.error("  !! memory measurement failed:", error instanceof Error ? error.message : error);
+				console.error(`[${framework}] Memory measurement failed:`, error instanceof Error ? error.message : error);
 			} finally {
 				await page.close().catch(() => undefined);
 			}
@@ -213,19 +257,27 @@ async function main(): Promise<void> {
 
 		mkdirSync(RESULTS_DIR, { recursive: true });
 		const output = {
+			methodology: 2,
 			framework,
 			measuredAt: new Date().toISOString(),
 			passes,
+			environment: { node: process.version, browser: browserVersion, platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model, versions: installedVersions() },
 			scenarios: results,
+			failures,
 			memoryMb,
 			bundle: {
 				rawKb: bundle.rawBytes / 1024,
 				gzipKb: bundle.gzipBytes / 1024,
 				fileCount: bundle.fileCount,
+				initialRawKb: initialBundle.rawBytes / 1024,
+				initialGzipKb: initialBundle.gzipBytes / 1024,
+				initialFileCount: initialBundle.fileCount,
 			},
 		};
-		writeFileSync(join(RESULTS_DIR, `${framework}.json`), JSON.stringify(output, null, "\t"));
-		console.log(`\nDone (${passes} pass${passes === 1 ? "" : "es"}, ${Object.keys(results).length}/${scenarios.length} scenarios have data${anyScenarioFailed ? " — some pass(es) had failures, see log above" : ""}). Results written to benchmarks/results/${framework}.json`);
+		const resultPath = join(RESULTS_DIR, `${framework}.json`);
+		writeFileSync(resultPath, JSON.stringify(output, null, "\t"));
+		console.log(`\n[${framework}] Done (${passes} pass${passes === 1 ? "" : "es"}, ${Object.keys(results).length}/${scenarios.length} scenarios have data${anyScenarioFailed ? " — some pass(es) had failures, see log above" : ""}).`);
+		console.log(`Results saved: ${savedFilePath(resultPath)}`);
 	} finally {
 		await killTree(server);
 	}

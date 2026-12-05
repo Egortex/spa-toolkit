@@ -68,7 +68,9 @@ export function createForm<TSchema extends Record<string, FieldSchema<any>>>(
 			if (value === undefined) continue;
 
 			const element = form.elements.namedItem(field);
-			if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+			if (element instanceof HTMLInputElement && element.type === "checkbox" && options.schema[field].type === "checkbox") {
+				element.checked = Boolean(serializeFieldValue(options.schema[field], value));
+			} else if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
 				element.value = serializeFieldValue(options.schema[field], value);
 			}
 		}

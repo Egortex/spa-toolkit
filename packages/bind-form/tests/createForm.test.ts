@@ -305,6 +305,22 @@ describe("createForm: accessibility (Phase 4, shared with bindForm)", () => {
 });
 
 describe("createForm: watch/setValue/reset with typed values", () => {
+	it("writes boolean checkbox values without changing the submitted value", () => {
+		const form = buildForm('<input type="checkbox" name="agree" value="accepted" />');
+		const handle = createForm(form, { schema: { agree: { type: "checkbox" } }, initialValues: { agree: true }, onSubmit: vi.fn() });
+		const checkbox = form.elements.namedItem("agree") as HTMLInputElement;
+		expect(checkbox.checked).toBe(true);
+		expect(checkbox.value).toBe("accepted");
+		expect(handle.getValues().agree).toBe(true);
+		handle.setValue("agree", false);
+		expect(checkbox.checked).toBe(false);
+		expect(handle.getValues().agree).toBe(false);
+		handle.setValue("agree", true);
+		expect(checkbox.checked).toBe(true);
+		expect(handle.getValues().agree).toBe(true);
+		expect(checkbox.value).toBe("accepted");
+		handle();
+	});
 	it("watch receives the typed value", () => {
 		const form = buildForm(`<input name="age" />`);
 		const handle = createForm(form, { schema: { age: { type: "number" } }, onSubmit: vi.fn() });

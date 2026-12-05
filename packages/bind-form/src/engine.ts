@@ -301,7 +301,9 @@ export function createEngine<TValues extends Record<string, unknown>, TField ext
 
 	handle.setValue = (field, raw) => {
 		const element = form.elements.namedItem(field);
-		if (isFieldElement(element)) element.value = raw;
+		if (element instanceof HTMLInputElement && element.type === "checkbox" && getSchema(field).type === "checkbox") {
+			element.checked = Boolean(raw);
+		} else if (isFieldElement(element)) element.value = raw;
 		applyAccessibility(field);
 		emitState();
 	};
