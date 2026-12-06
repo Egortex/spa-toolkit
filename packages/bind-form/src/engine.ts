@@ -37,6 +37,7 @@ export interface EngineHandle<TValues extends Record<string, unknown>, TField ex
 	(): void;
 	getValues(): TValues;
 	setValue(field: TField, raw: string): void;
+	setValues(values: Partial<Record<TField, string | string[]>>): void;
 	setError(field: TField, message: string | undefined): void;
 	setFormError(message: string | undefined): void;
 	reset(): void;
@@ -64,8 +65,8 @@ export function createEngine<TValues extends Record<string, unknown>, TField ext
 	let initialValues = {} as TValues;
 	let isSubmitting = false;
 
-	const getRaw = (field: TField): string => String(new FormData(form).get(field) ?? "").trim();
-	const getRawAll = (field: TField): string[] => new FormData(form).getAll(field).map((v) => String(v));
+	const getRaw = (field: TField, data?: FormData): string => String((data ?? new FormData(form)).get(field) ?? "").trim();
+	const getRawAll = (field: TField, data?: FormData): string[] => (data ?? new FormData(form)).getAll(field).map((v) => String(v));
 
 	/** Raw string used for the built-in sync rules (multiselect: non-empty marker of the selection). */
 	const getSyncRaw = (field: TField): string => {
@@ -84,11 +85,11 @@ export function createEngine<TValues extends Record<string, unknown>, TField ext
 		return undefined;
 	};
 
-	const getFieldValue = (field: TField): unknown => {
+	const getFieldValue = (field: TField, data?: FormData): unknown => {
 		const schema = getSchema(field);
-		const raw = getRaw(field);
+		const raw = getRaw(field, data);
 
-		if (schema.type === "multiselect") return getRawAll(field);
+		if (schema.type === "multiselect") return getRawAll(field, data);
 		if (schema.parse) return schema.parse(raw);
 
 		switch (schema.type) {
@@ -104,9 +105,9 @@ export function createEngine<TValues extends Record<string, unknown>, TField ext
 		}
 	};
 
-	const getAllValues = (): TValues => {
+	const getAllValues = (data?: FormData): TValues => {
 		const values = {} as Record<string, unknown>;
-		for (const field of fields) values[field] = getFieldValue(field);
+		for (const field of fields) values[field] = getFieldValue(field, data);
 		return values as TValues;
 	};
 
@@ -115,9 +116,9 @@ export function createEngine<TValues extends Record<string, unknown>, TField ext
 	};
 	captureInitialValues();
 
-	const getDirty = (): Record<TField, boolean> => {
+	const getDirty = (data?: FormData): Record<TField, boolean> => {
 		const dirty = {} as Record<TField, boolean>;
-		for (const field of fields) dirty[field] = getRaw(field) !== serializeInitial(field);
+		for (const field of fields) dirty[field] = getRaw(field, data) !== serializeInitial(field);
 		return dirty;
 	};
 
@@ -152,12 +153,12 @@ export function createEngine<TValues extends Record<string, unknown>, TField ext
 		showError(options.errorElement, message);
 	};
 
-	const emitState = (): void => {
+	const emitState = (data?: FormData): void => {
 		if (!options.onStateChange) return;
 
-		const dirty = getDirty();
+		const dirty = getDirty(data);
 		options.onStateChange({
-			values: getAllValues(),
+			values: getAllValues(data),
 			errors: { ...errors },
 			formError,
 			touched: { ...touched },
@@ -299,11 +300,33 @@ export function createEngine<TValues extends Record<string, unknown>, TField ext
 
 	handle.getValues = getAllValues;
 
-	handle.setValue = (field, raw) => {
+	const writeValue = (field: TField, raw: string): void => {
 		const element = form.elements.namedItem(field);
-		if (isFieldElement(element)) element.value = raw;
+		if (element instanceof HTMLInputElement && element.type === "checkbox" && getSchema(field).type === "checkbox") {
+			element.checked = Boolean(raw);
+		} else if (isFieldElement(element)) element.value = raw;
 		applyAccessibility(field);
+	};
+	handle.setValue = (field, raw) => {
+		writeValue(field, raw);
 		emitState();
+	};
+	handle.setValues = (values) => {
+		const entries = Object.entries(values) as [TField, string | string[]][];
+		for (const [field, raw] of entries) {
+			if (Array.isArray(raw)) {
+				const selected = new Set(raw);
+				for (const element of Array.from(form.elements)) {
+					if (element instanceof HTMLSelectElement && element.name === field && element.multiple) {
+						for (const option of Array.from(element.options)) option.selected = selected.has(option.value);
+					} else if (element instanceof HTMLInputElement && element.name === field && element.type === "checkbox") {
+						element.checked = selected.has(element.value);
+					}
+				}
+				applyAccessibility(field);
+			} else writeValue(field, raw);
+		}
+		if (entries.length && options.onStateChange) emitState(new FormData(form));
 	};
 
 	handle.setError = (field, message) => {

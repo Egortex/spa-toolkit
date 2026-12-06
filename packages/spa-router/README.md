@@ -56,6 +56,8 @@ Provide a `pages/home.ts` module too. Configure the web server to serve the SPA 
 
 `new Router(routes, container, names?)` accepts route definitions, an HTML container and an optional map from `defineRoutes`.
 
+Pass `{ viewTransitions: false }` as the optional fourth constructor argument to disable View Transitions; the default remains enabled where supported.
+
 - `start()` subscribes to browser events and renders the current route.
 - `navigate(path, options?)` or `navigate(name, params, options?)` navigates. Options: `replace` replaces the current history entry; `state` supplies history state.
 - `route(name).href(params)` builds a typed URL. `defineRoutes(map)` preserves route literal types; `buildRoutePath(path, params)` builds a URL without a router.

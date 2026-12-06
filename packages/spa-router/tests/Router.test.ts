@@ -32,6 +32,23 @@ describe("Router", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it("can disable View Transitions without changing navigation phases", async () => {
+    const transition = vi.fn();
+    Object.defineProperty(document, "startViewTransition", { value: transition, configurable: true });
+    Object.defineProperty(window, "matchMedia", { value: vi.fn().mockReturnValue({ matches: false }), configurable: true });
+    const container = document.createElement("main");
+    const router = new Router([{ path: "/", load: moduleOf({ render(el) { el.textContent = "ready"; } }) }], container, undefined, { viewTransitions: false });
+    const phases: string[] = [];
+    router.onPhaseChange(({ phase }) => phases.push(phase));
+    const ready = waitForStatus(router, "success");
+    router.start();
+    await ready;
+    expect(container.textContent).toBe("ready");
+    expect(transition).not.toHaveBeenCalled();
+    expect(phases).toContain("transition");
+    Reflect.deleteProperty(document, "startViewTransition");
+  });
+
   it("runs an atomic navigation lifecycle, typed helpers and cleanup", async () => {
     const cleanup = vi.fn();
     const phases: string[] = [];

@@ -305,6 +305,49 @@ describe("createForm: accessibility (Phase 4, shared with bindForm)", () => {
 });
 
 describe("createForm: watch/setValue/reset with typed values", () => {
+	it("sets multiple typed values with one state notification", () => {
+		const form = buildForm('<input name="name"><input name="age" type="number"><input name="agree" type="checkbox">');
+		const onStateChange = vi.fn();
+		const handle = createForm(form, {
+			schema: { name: {}, age: { type: "number" }, agree: { type: "checkbox" } },
+			onSubmit: vi.fn(), onStateChange,
+		});
+		handle.setValues({ name: "Ann", age: 25, agree: true });
+		expect(handle.getValues()).toEqual({ name: "Ann", age: 25, agree: true });
+		expect(onStateChange).toHaveBeenCalledOnce();
+		handle.setValues({});
+		expect(onStateChange).toHaveBeenCalledOnce();
+		expect(() => handle.setValues({ name: "Changed", unknown: "x" } as never)).toThrow("Unknown form field");
+		expect(handle.getValues().name).toBe("Ann");
+		handle.setValue("name", "Bob");
+		expect(onStateChange).toHaveBeenCalledTimes(2);
+		handle();
+	});
+	it("sets multiselect values in both select and checkbox groups", () => {
+		const form = buildForm('<select name="colors" multiple><option value="red">red</option><option value="blue">blue</option></select><input type="checkbox" name="tags" value="a"><input type="checkbox" name="tags" value="b">');
+		const handle = createForm(form, { schema: { colors: { type: "multiselect" }, tags: { type: "multiselect" } }, onSubmit: vi.fn() });
+		handle.setValues({ colors: ["blue"], tags: ["a", "b"] });
+		expect(handle.getValues()).toEqual({ colors: ["blue"], tags: ["a", "b"] });
+		handle.setValues({ colors: [], tags: ["b"] });
+		expect(handle.getValues()).toEqual({ colors: [], tags: ["b"] });
+		handle();
+	});
+	it("writes boolean checkbox values without changing the submitted value", () => {
+		const form = buildForm('<input type="checkbox" name="agree" value="accepted" />');
+		const handle = createForm(form, { schema: { agree: { type: "checkbox" } }, initialValues: { agree: true }, onSubmit: vi.fn() });
+		const checkbox = form.elements.namedItem("agree") as HTMLInputElement;
+		expect(checkbox.checked).toBe(true);
+		expect(checkbox.value).toBe("accepted");
+		expect(handle.getValues().agree).toBe(true);
+		handle.setValue("agree", false);
+		expect(checkbox.checked).toBe(false);
+		expect(handle.getValues().agree).toBe(false);
+		handle.setValue("agree", true);
+		expect(checkbox.checked).toBe(true);
+		expect(handle.getValues().agree).toBe(true);
+		expect(checkbox.value).toBe("accepted");
+		handle();
+	});
 	it("watch receives the typed value", () => {
 		const form = buildForm(`<input name="age" />`);
 		const handle = createForm(form, { schema: { age: { type: "number" } }, onSubmit: vi.fn() });

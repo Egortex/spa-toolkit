@@ -41,6 +41,19 @@ nodes.forEach((node) => node.remove());
 
 ## API
 
+### `keyedList(container, { key, create })`
+
+Manages component instances by key. Call `list.update(items)` to create, update, reorder and remove items while retaining existing components; duplicate keys throw. `create(item)` must mount and return a `ComponentInstance` in `container`. Call `list.destroy()` to destroy owned components and remove the list's anchor. A destroyed list cannot be updated.
+
+```ts
+const list = keyedList(container, {
+  key: (user: User) => user.id,
+  create: (user) => UserRow(container, user),
+});
+list.update(users);
+list.destroy();
+```
+
 ### `mountTemplate<TRefs>(container, template, options?)`
 
 Inserts an HTML string into an `HTMLElement` and returns `{ refs, nodes }`.

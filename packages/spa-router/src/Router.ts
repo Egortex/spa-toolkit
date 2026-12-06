@@ -22,6 +22,7 @@ import {
   type PageModule,
   type RouteContext,
   type RouteDefinition,
+  type RouterOptions,
 } from "./types";
 import type { NamedRouteParams, RouteMap, RouteName } from "./defineRoutes";
 
@@ -46,7 +47,7 @@ export class Router<Routes extends RouteMap = RouteMap> {
   private phaseListeners = new Set<PhaseListener>();
   private scroll = new ScrollManager();
   private currentNavigationId = 0;
-  private cancelledNavigationIds = new Set<number>();
+  private cancelledNavigations = new WeakSet<Navigation>();
   private layoutChain = new LayoutChainManager();
   private abortController: AbortController | null = null;
   private currentHref = location.href;
@@ -56,6 +57,7 @@ export class Router<Routes extends RouteMap = RouteMap> {
     private routes: RouteDefinition[],
     private container: HTMLElement,
     private namedRoutes?: Routes,
+    private options: RouterOptions = {},
   ) {
     history.scrollRestoration = "manual";
   }
@@ -227,8 +229,8 @@ export class Router<Routes extends RouteMap = RouteMap> {
 
   private setPhase(phase: NavigationPhase, navigation: Navigation): void {
     if (phase === "cancel") {
-      if (this.cancelledNavigationIds.has(navigation.id)) return;
-      this.cancelledNavigationIds.add(navigation.id);
+      if (this.cancelledNavigations.has(navigation)) return;
+      this.cancelledNavigations.add(navigation);
     }
     this.phaseListeners.forEach((listener) => listener({ phase, navigation }));
     if (phase === "resolve") this.setStatus("loading");
@@ -359,7 +361,7 @@ export class Router<Routes extends RouteMap = RouteMap> {
       const deferred = this.takeDeferred(data);
       this.setPhase("commit", navigation);
       this.setPhase("transition", navigation);
-      await runTransition(async () => {
+      const commit = async () => {
         if (!this.isActive(navigation!)) return;
         const pageContainer = await this.layoutChain.mount(
           layoutLoaders,
@@ -376,7 +378,9 @@ export class Router<Routes extends RouteMap = RouteMap> {
         document.body.classList.remove("has-skeleton");
         const cleanup = page!.render(pageContainer, data, toRouteContext(navigation!));
         this.cleanupCurrentPage = typeof cleanup === "function" ? cleanup : null;
-      });
+      };
+      if (this.options.viewTransitions === false) await commit();
+      else await runTransition(commit);
       if (!this.isActive(navigation)) return;
       this.scroll.restore(resolved.path, options.isPopState ?? false);
       this.setPhase("success", navigation);

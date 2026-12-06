@@ -6,3 +6,6 @@ export type { ComponentDefinition, ComponentInstance, ComponentFactory, SetupCon
 
 export { createState } from "./state";
 export type { State, StateSubscribeOptions, Unsubscribe } from "./state";
+
+export { keyedList } from "./keyedList";
+export type { KeyedList, KeyedListOptions } from "./keyedList";

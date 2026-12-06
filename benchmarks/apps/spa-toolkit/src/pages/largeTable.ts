@@ -1,4 +1,4 @@
-import { component } from "@chepchik/dom-template";
+import { component, keyedList, type ComponentInstance } from "@chepchik/dom-template";
 import type { PageModule } from "@chepchik/spa-router";
 
 interface BigRow {
@@ -34,14 +34,21 @@ interface Refs extends Record<string, HTMLElement> {
 	clearFilterButton: HTMLButtonElement;
 }
 
-function renderRow(row: BigRow): HTMLTableRowElement {
+function mountRow(container: HTMLTableSectionElement, row: BigRow): ComponentInstance<BigRow> {
 	const tr = document.createElement("tr");
-	for (const value of [String(row.id), row.name, row.email, row.status, row.date]) {
-		const td = document.createElement("td");
-		td.textContent = value;
-		tr.appendChild(td);
-	}
-	return tr;
+	const cells = Array.from({ length: 5 }, () => document.createElement("td"));
+	tr.append(...cells);
+	container.appendChild(tr);
+	let props = row;
+	const update = (next: Partial<BigRow>): void => {
+		props = { ...props, ...next };
+		const values = [String(props.id), props.name, props.email, props.status, props.date];
+		cells.forEach((cell, index) => {
+			if (cell.textContent !== values[index]) cell.textContent = values[index];
+		});
+	};
+	update(row);
+	return { nodes: [tr], update, destroy: () => tr.remove() };
 }
 
 const View = component<Refs, Record<string, never>>({
@@ -58,21 +65,27 @@ const View = component<Refs, Record<string, never>>({
 	`,
 	setup({ refs, signal }) {
 		const rows = buildBigRows(10_000);
-		refs.tbody.replaceChildren(...rows.map(renderRow));
+		const list = keyedList(refs.tbody, {
+			key: (row: BigRow) => row.id,
+			create: (row) => mountRow(refs.tbody, row),
+		});
+		list.update(rows);
 
 		refs.sortButton.addEventListener("click", () => {
 			const sorted = [...rows].sort((a, b) => a.name.localeCompare(b.name));
-			refs.tbody.replaceChildren(...sorted.map(renderRow));
+			list.update(sorted);
 		}, { signal });
 
 		refs.filterButton.addEventListener("click", () => {
 			const filtered = rows.filter((row) => row.name.includes(FILTER_NEEDLE));
-			refs.tbody.replaceChildren(...filtered.map(renderRow));
+			list.update(filtered);
 		}, { signal });
 
 		refs.clearFilterButton.addEventListener("click", () => {
-			refs.tbody.replaceChildren(...rows.map(renderRow));
+			list.update(rows);
 		}, { signal });
+
+		return () => list.destroy();
 	},
 });
 

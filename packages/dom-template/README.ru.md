@@ -343,6 +343,19 @@ const UserCard = component<{ avatarSlot: HTMLElement }, Props>({
 
 ## API
 
+### `keyedList(container, { key, create })`
+
+Управляет экземплярами компонентов по ключу. `list.update(items)` создаёт, обновляет, переставляет и удаляет элементы, сохраняя экземпляры с прежними ключами; повторяющиеся ключи вызывают ошибку. `create(item)` должен смонтировать и вернуть `ComponentInstance` в `container`. `list.destroy()` уничтожает принадлежащие списку компоненты и удаляет его якорь. После уничтожения обновлять список нельзя.
+
+```ts
+const list = keyedList(container, {
+  key: (user: User) => user.id,
+  create: (user) => UserRow(container, user),
+});
+list.update(users);
+list.destroy();
+```
+
 ### `mountTemplate<TRefs>(container, template, options?): { refs: TRefs; nodes: ChildNode[] }`
 
 - `container: HTMLElement` — куда вставить разметку.

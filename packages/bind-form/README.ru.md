@@ -368,6 +368,8 @@ resetButton.addEventListener("click", () => handle.reset());
 
 ## Низкоуровневые экспорты
 
+`handle.setValues({ name: "Анна", age: 25 })` записывает несколько типизированных значений и отправляет одно итоговое уведомление `onStateChange`. Пустой объект ничего не меняет; события `input` и обработчики `watch` не вызываются.
+
 `createEngine(form, options)` — общий движок обоих API. `options.fields` содержит записи `{ name, schema }`; помимо параметров формы доступны `mapSubmitError` и `skipLabelWarning`. Возвращаемый handle предоставляет `getValues`, `setValue`, `setError`, `setFormError`, `reset`, `getState` и `watch`; значение для `setValue` передаётся строкой.
 
 `serializeFieldValue(schema, value)` сериализует значение. `runSyncRules(rule, raw)` проверяет синхронные правила; `runFieldPipeline(schema, raw, value, values, coercionError?)` проверяет одно поле; `runFormPipeline(fields, getSchema, getRaw, getValue, values, getCoercionError?)` запускает проверку полей формы.

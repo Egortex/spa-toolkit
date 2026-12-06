@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { savedFilePath } from "./output";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HARNESS_DIR = join(__dirname, "..");
@@ -46,11 +47,12 @@ async function main(): Promise<void> {
 	await run("npx", ["tsx", "src/report.ts"]);
 
 	if (failed.length > 0) {
-		console.error(`\nDone, but these app(s) failed to produce results: ${failed.join(", ")}. See benchmarks/results/*.json for what did complete.`);
+		console.error(`\nDone, but these app(s) failed to produce results: ${failed.join(", ")}.`);
 		process.exitCode = 1;
 	} else {
-		console.log("\nAll frameworks done. See benchmarks/results/REPORT.md.");
+		console.log("\nAll frameworks done.");
 	}
+	console.log(`Report saved: ${savedFilePath(join(HARNESS_DIR, "..", "results", "v2", "REPORT.md"))}`);
 }
 
 void main();
