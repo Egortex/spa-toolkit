@@ -77,6 +77,46 @@ describe("LayoutChainManager", () => {
     expect(manager.lastOutlet(root)).toBe(root);
   });
 
+  it("skips rendering when superseded while awaiting a layout module", async () => {
+    const manager = new LayoutChainManager();
+    const root = document.createElement("main");
+    const controller = new AbortController();
+    const render = vi.fn(() => ({ outlet: document.createElement("div") }));
+    let resolveModule!: (module: { default: { render: typeof render } }) => void;
+    const loader: LayoutLoader = () => new Promise((resolve) => { resolveModule = resolve; });
+    const checkActive = vi.fn(() => !controller.signal.aborted);
+    const mounted = manager.mount([loader], 0, ctx, await promises([loader]), root, vi.fn(), checkActive);
+
+    await vi.waitFor(() => expect(checkActive).toHaveBeenCalledOnce());
+    controller.abort();
+    resolveModule({ default: { render } });
+
+    await expect(mounted).resolves.toBeNull();
+    expect(render).not.toHaveBeenCalled();
+    expect(manager.lastOutlet(root)).toBe(root);
+  });
+
+  it("continues processing queued mounts after a layout fails to load", async () => {
+    const manager = new LayoutChainManager();
+    const root = document.createElement("main");
+    const failure = new Error("layout import failed");
+    const broken: LayoutLoader = async () => { throw failure; };
+    const next = layout("next");
+    const modules = new Map([
+      [broken, broken()],
+      [next.loader, next.loader()],
+    ]);
+
+    const first = manager.mount([broken], 0, ctx, modules, root, vi.fn(), () => true);
+    const second = manager.mount([next.loader], 0, ctx, modules, root, vi.fn(), () => true);
+
+    await expect(first).rejects.toBe(failure);
+    const outlet = await second;
+    expect(outlet).toBe(root.querySelector('[data-name="next"]'));
+    expect(outlet).not.toBeNull();
+    expect(manager.lastOutlet(root)).toBe(outlet);
+  });
+
   it("serializes concurrent mount calls: a superseded call aborts without corrupting the chain for the one that follows", async () => {
     const manager = new LayoutChainManager();
     const root = document.createElement("main");

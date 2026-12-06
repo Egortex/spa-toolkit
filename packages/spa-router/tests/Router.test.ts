@@ -185,6 +185,30 @@ describe("Router", () => {
     expect(container.textContent).toBe("user-1"); // B renders normally — no error boundary
   });
 
+  it("ignores a loader rejection after its navigation is superseded", async () => {
+    const reportError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const errorBoundary = vi.fn();
+    let rejectLoad!: (error: Error) => void;
+    const load = vi.fn(() => new Promise<never>((_, reject) => { rejectLoad = reject; }));
+    const container = document.createElement("main");
+    const router = new Router([
+      { path: "/", load: moduleOf({ loader: load, render() {}, errorBoundary }) },
+      { path: "/winner", load: moduleOf({ render(el) { el.textContent = "winner"; } }) },
+    ], container);
+
+    router.start();
+    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
+    const winner = waitForStatus(router, "success");
+    router.navigate("/winner");
+    await winner;
+    rejectLoad(new Error("superseded loader failed"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(container.textContent).toBe("winner");
+    expect(errorBoundary).not.toHaveBeenCalled();
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
   it("uses declarative cache for prefetch, stale refresh and invalidation", async () => {
     let value = 1;
     const load = vi.fn(async () => value);
@@ -195,6 +219,7 @@ describe("Router", () => {
     const names = defineRoutes({ item: "/items/:id" });
     const router = new Router([{ path: "/items/:id", load: moduleOf(page) }], document.createElement("main"), names);
     await router.prefetch("item", { id: 1 });
+    await router.prefetch("/items/1");
     expect(load).toHaveBeenCalledOnce();
     history.replaceState({}, "", "/items/1");
     const done = waitForStatus(router, "success");

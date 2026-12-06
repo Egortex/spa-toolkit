@@ -32,8 +32,13 @@ describe("prefetch", () => {
     new HoverPrefetcher(callback).attach();
     const link = document.createElement("a");
     link.href = "/target?q=1";
+    const icon = document.createElement("span");
+    link.append(icon);
     document.body.append(link);
     link.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    document.dispatchEvent(new MouseEvent("mouseout"));
+    document.body.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+    link.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: icon }));
     vi.advanceTimersByTime(PREFETCH_HOVER_DELAY_MS);
     expect(callback).toHaveBeenCalledWith("/target?q=1");
   });

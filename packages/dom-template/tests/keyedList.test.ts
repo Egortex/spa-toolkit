@@ -23,6 +23,31 @@ describe("keyedList", () => {
 		expect(Array.from(root.children).slice(2)).toEqual(nodes);
 		list.destroy();
 	});
+	it("cleans up newly created rows when an existing row fails to update", () => {
+		const root = document.createElement("div");
+		const cleanup = vi.fn();
+		const failure = new Error("update failed");
+		const Row = component<Record<string, never>, { id: number; fail?: boolean }>({
+			template: "<span></span>",
+			setup({ props }) { return () => cleanup(props.id); },
+			onUpdate(props) { if (props.fail) throw failure; },
+		});
+		const list = keyedList(root, {
+			key: (item: { id: number; fail?: boolean }) => item.id,
+			create: (item) => Row(root, item),
+		});
+		list.update([{ id: 1 }]);
+		const original = root.firstElementChild;
+
+		expect(() => list.update([{ id: 1, fail: true }, { id: 2 }])).toThrow(failure);
+		expect(Array.from(root.children)).toEqual([original]);
+		expect(cleanup.mock.calls).toEqual([[2]]);
+
+		list.update([{ id: 1, fail: false }, { id: 2 }]);
+		expect(root.children).toHaveLength(2);
+		expect(root.firstElementChild).toBe(original);
+		list.destroy();
+	});
 	it("reuses, reorders and destroys keyed components without disturbing other nodes", () => {
 		const container = document.createElement("div");
 		container.innerHTML = "<p>outside</p>";
